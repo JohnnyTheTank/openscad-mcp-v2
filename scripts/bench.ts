@@ -28,6 +28,7 @@ import { TASKS, type Task } from "../bench/tasks.js";
 import { loadConfig } from "../src/config.js";
 import { getInfo } from "../src/openscad/info.js";
 import { locateOpenScad } from "../src/openscad/locate.js";
+import { learningsFile } from "../src/workspace/learnings.js";
 import { designPaths } from "../src/workspace/paths.js";
 
 const { values: args } = parseArgs({
@@ -180,6 +181,10 @@ async function benchmark() {
             recursive: true,
           });
         }
+        // What the model chose to remember is worth reading when tuning the guidelines.
+        await cp(learningsFile(config), path.join(outDir, "learnings", `${task.id}-${run}.json`)).catch(
+          () => {},
+        );
         console.error(
           `${tag} done: checks ${Math.round(cs * 100)}${judge ? `, judge ${Math.round(judge.score * 100)}` : ""}, $${agent.costUsd?.toFixed(2) ?? "?"}, ${(agent.wallMs / 60000).toFixed(1)} min`,
         );
