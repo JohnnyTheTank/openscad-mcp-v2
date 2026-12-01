@@ -11,7 +11,7 @@
 
 - Checking parts that fit or move together: print layout, assembled and cut-open views and an overlap check as parameters, looked at through `params` (tested pattern).
 - Recipes for snap-fit lids, print-in-place hinges and circuit-board enclosures; M2.5 in the screw table; how to see underside features and parts printed on their side.
-- BOSL2: printable 45° threads and `$slop` for internal threads, gears and the silent profile-shift mismatch between `spur_gear` and `ring_gear` (with a tested `planetary_gears()` example), knurling with textures.
+- BOSL2: printable 45° threads, `$slop` for internal threads and the thread phase (an internal thread centred like the rod meshes only at an odd number of pitches length difference; tested example with an overlap check), gears and the silent profile-shift mismatch between `spur_gear` and `ring_gear` (with a tested `planetary_gears()` example), knurling with textures.
 
 ### Development
 

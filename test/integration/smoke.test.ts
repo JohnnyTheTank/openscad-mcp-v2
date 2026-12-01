@@ -184,6 +184,14 @@ difference() {
       const analysis = await mcp.call("analyze_design", { name: `smoke-bosl2-${i}` });
       expect(analysis.text, name).toContain("Mesh: closed solid");
       expect(analysis.data?.duration_ms, name).toBeLessThan(10_000);
+      if (snippet.includes("show_overlap = false;")) {
+        // The snippet's own overlap check: the parts fit when screwed together.
+        const overlap = await mcp.call("analyze_design", {
+          name: `smoke-bosl2-${i}`,
+          params: { show_overlap: true },
+        });
+        expect(overlap.text, name).toContain("Empty: with these parameter overrides");
+      }
     }
   });
 });
