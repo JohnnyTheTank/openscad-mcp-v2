@@ -51,7 +51,7 @@ You open the 3MF in Bambu Studio, OrcaSlicer or PrusaSlicer and print it.
 ## What it does
 
 - **Checks its own work.** OpenSCAD errors come back with file, line and the source around it; failed `assert()`s and missing modules count as errors, although OpenSCAD itself only warns.
-- **Sees the part.** Every save returns a rendered image; `render_views` shows any side. The client compares the image with your request and fixes what is off.
+- **Sees the part.** Every save returns a rendered image of the sides you ask for; `render_views` shows any side and cuts the part open. The client compares the image with your request and fixes what is off.
 - **Live in OpenSCAD.** `open_in_openscad` opens the design in your OpenSCAD window, which follows every change. Edits you make there are noticed and kept.
 - **Never loses a state.** Every save is a version; going back adds a new one.
 - **Fits your printer.** Real size, closed-solid check and fit on your printers' build volumes (Bambu Lab, Prusa, Creality profiles built in, your own by size).
@@ -415,15 +415,15 @@ A single call can name another one: `printer: "x1c"` or `printer: "300x300x400"`
 | `check_setup` | OpenSCAD version and path, libraries, workspace, printer profiles, state of the automatic reload |
 | `get_guidelines` | Design guidelines: workflow, code structure, FDM rules, screw sizes, installed libraries, OpenSCAD reference |
 | `list_designs` | Designs with latest version and time of change |
-| `create_design` | Saves new code as version 1, validates it, returns errors with source lines and an image |
-| `update_design` | Targeted text edits or complete new code, as a new version; validates and returns an image |
+| `create_design` | Saves new code as version 1, validates it, returns errors with source lines and an image (isometric, or the sides listed in `views`) |
+| `update_design` | Targeted text edits or complete new code, as a new version; validates and returns an image (`views` like `create_design`) |
 | `get_design` | Current code (or an old version) with its parameters |
 | `validate_design` | Errors, warnings and echo output of the file as it is on disk |
-| `render_views` | Images from `iso`, `iso_back`, `front`, `back`, `left`, `right`, `top`, `bottom`; optional parameter overrides |
+| `render_views` | Images from `iso`, `iso_back`, `front`, `back`, `left`, `right`, `top`, `bottom`; optional parameter overrides; `section` cuts the model open at a plane, cut faces in orange |
 | `open_in_openscad` | Shows the design in the OpenSCAD window, which then follows every change |
 | `list_versions`, `restore_version` | History, and going back (a restore is a new version) |
 | `set_parameters` | Lists the customizer parameters, or changes their values in the file |
-| `analyze_design` | Real size, bounding box, closed-solid check, bed contact, fit per printer |
+| `analyze_design` | Real size, bounding box, closed-solid check, bed contact, fit per printer; with parameter overrides an overlap check answers "Empty", "Touching only" or the size of the overlap |
 | `export_design` | 3MF (default) or binary STL into the design's `exports/` folder, with path, size and fit |
 | `record_learning`, `list_learnings`, `forget_learning` | Lessons for later designs: your corrections and preferences, techniques that failed or worked |
 

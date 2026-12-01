@@ -67,6 +67,18 @@ export const VIEWS = {
 export type ViewName = keyof typeof VIEWS;
 export const VIEW_NAMES = Object.keys(VIEWS) as ViewName[];
 
+/** What each view shows, so the model can map image directions to model axes. */
+export const VIEW_CAPTIONS: Record<ViewName, string> = {
+  iso: "iso: from the front right, above. +X runs to the lower right, +Y to the upper right, +Z up.",
+  iso_back: "iso_back: from the back left, above. +X runs to the upper left, +Y to the lower left, +Z up.",
+  front: "front: looking along +Y at the front (−Y) side. +X is right, +Z is up.",
+  back: "back: looking along −Y at the back (+Y) side. +X is left, +Z is up.",
+  left: "left: looking along +X at the left (−X) side. +Y is left, +Z is up.",
+  right: "right: looking along −X at the right (+X) side. +Y is right, +Z is up.",
+  top: "top: looking down. +X is right, +Y is up.",
+  bottom: "bottom: looking up at the underside. +X is right, +Y is down.",
+};
+
 export type RenderMode = "preview" | "render";
 
 export interface ImageOptions {

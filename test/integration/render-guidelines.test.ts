@@ -86,6 +86,59 @@ describe("render_views", () => {
     expect(r.text).toContain("Current top level object is empty.");
   });
 
+  it("cuts the model open: full render to a mesh, then the mesh against a coloured half-space", async () => {
+    const r = await mcp.call("render_views", {
+      name: "part",
+      section: { axis: "y", at: 5 },
+      params: { w: 4 },
+    });
+    expect(r.isError).toBe(false);
+    expect(r.images).toHaveLength(2);
+    expect(r.text).toContain(
+      "Cut open at y = 5 mm: the part with y < 5 is removed; the cut faces are orange.",
+    );
+    expect(r.text).toContain("front: looking along +Y");
+    expect(r.data).toBeUndefined(); // results with images carry no structuredContent
+    const calls = await env.calls();
+    const build = calls.at(-3)!;
+    expect(build.args).toContain("binstl");
+    expect(build.args.join(" ")).toContain("-D w=4");
+    expect(build.args.at(-1)).toBe("part.scad");
+    const images = calls.slice(-2);
+    for (const c of images) {
+      expect(c.args.at(-1)).toBe("section.scad");
+      expect(c.args).toContain("--render=true");
+      expect(c.args.join(" ")).not.toContain("-D w=4");
+    }
+    expect(images.map((c) => c.args.find((a) => a.startsWith("--camera="))).sort()).toEqual(
+      ["--camera=0,0,0,55,0,25,0", "--camera=0,0,0,90,0,0,0"].sort(),
+    );
+    await expect(
+      stat(path.join(env.config.workspace, "part", "renders", "section-y-front.png")),
+    ).resolves.toBeTruthy();
+  });
+
+  it("says when the cutting plane misses the model or cuts nothing off", async () => {
+    // The fake model spans 0 … 20 in Y.
+    const miss = await mcp.call("render_views", { name: "part", section: { axis: "y", at: 25 } });
+    expect(miss.text).toContain(
+      "The cutting plane y = 25 mm leaves nothing of the model (the model spans y = 0 … 20 mm).",
+    );
+    expect(miss.images).toHaveLength(0);
+    const whole = await mcp.call("render_views", {
+      name: "part",
+      section: { axis: "z", at: 40 },
+      views: ["top"],
+    });
+    expect(whole.text).toContain(
+      "The plane z = 40 mm does not cut the model (the model spans z = 0 … 30 mm): nothing was removed.",
+    );
+    expect(whole.images).toHaveLength(1);
+    const preview = await mcp.call("render_views", { name: "part", section: { axis: "x" }, mode: "preview" });
+    expect(preview.isError).toBe(true);
+    expect(preview.text).toContain("A section is cut from the rendered geometry");
+  });
+
   it("sets warnings from library files apart", async () => {
     await mcp.call("update_design", {
       name: "part",

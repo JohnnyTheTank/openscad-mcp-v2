@@ -2,6 +2,7 @@
 import type { ServerContext } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { UserError } from "../errors.js";
+import { VIEW_CAPTIONS, VIEW_NAMES, type ViewName } from "../openscad/args.js";
 import {
   type DesignParameter,
   type DesignRef,
@@ -35,7 +36,17 @@ export const designName = z
 const previewArg = z
   .boolean()
   .optional()
-  .describe("Attach an isometric image of the model when the code is valid. Default: true (server setting).");
+  .describe("Attach an image of the model when the code is valid. Default: true (server setting).");
+
+/** Sides of the image attached after a save. */
+export const previewViewsArg = z
+  .array(z.enum(VIEW_NAMES as [ViewName, ...ViewName[]]))
+  .min(1)
+  .max(4)
+  .optional()
+  .describe(
+    'Sides of the attached image(s) when the code is valid, e.g. ["iso", "bottom"] for features on the underside. Default: ["iso"].',
+  );
 
 /**
  * Says that changes made outside the server were found and kept, and what they were. They are
@@ -73,12 +84,13 @@ export function validationData(v: Validation): Record<string, unknown> {
   };
 }
 
-/** Validates a design and, when it is valid and wanted, renders the isometric image. */
+/** Validates a design and, when it is valid and wanted, renders the image(s): isometric by default. */
 export async function checkDesign(
   env: ToolEnv,
   design: DesignRef,
   ctx: ServerContext,
   wantPreview: boolean,
+  views: ViewName[] = ["iso"],
 ): Promise<Checked> {
   let bin: string;
   try {
@@ -97,8 +109,9 @@ export async function checkDesign(
   const images: Image[] = [];
   if (validation.ok && wantPreview) {
     let mode = await env.imageMode(signal);
+    const wanted = [...new Set(views)];
     let rendered = await renderViews(bin, design, env.config, {
-      views: ["iso"],
+      views: wanted,
       mode,
       signal,
       // The automatic image must not hold a save up for minutes.
@@ -107,14 +120,23 @@ export async function checkDesign(
     let note = "";
     if (mode === "render" && rendered.report.failure === "timeout") {
       mode = "preview";
-      rendered = await renderViews(bin, design, env.config, { views: ["iso"], mode, signal });
+      rendered = await renderViews(bin, design, env.config, { views: wanted, mode, signal });
       note = ` The full render took longer than ${duration(env.config.previewTimeoutMs)}, so this is OpenSCAD's quick preview: it can show holes or missing faces that are not in the model.`;
     }
-    const image = rendered.images[0];
-    if (image) {
-      images.push({ data: image.data, mimeType: "image/png" });
+    const kind = mode === "render" ? "rendered geometry" : "quick preview";
+    if (rendered.report.ok && rendered.images.length === wanted.length) {
+      const single = wanted.length === 1 && wanted[0] === "iso";
+      for (const image of rendered.images) {
+        images.push({
+          data: image.data,
+          mimeType: "image/png",
+          ...(single ? {} : { caption: VIEW_CAPTIONS[image.view] }),
+        });
+      }
       lines.push(
-        `Image attached (isometric from the front right, ${mode === "render" ? "rendered geometry" : "quick preview"}, ${duration(rendered.report.durationMs)}).${note} Compare it with the request: missing parts, wrong proportions, holes that do not cut through. render_views shows the other sides.`,
+        single
+          ? `Image attached (isometric from the front right, ${kind}, ${duration(rendered.report.durationMs)}).${note} Compare it with the request: missing parts, wrong proportions, holes that do not cut through. render_views shows the other sides.`
+          : `Images attached (${wanted.join(", ")}; ${kind}, ${duration(rendered.report.durationMs)} each).${note} Compare them with the request: missing parts, wrong proportions, holes that do not cut through.`,
       );
     } else {
       // Geometry problems only appear when OpenSCAD builds the shapes.
@@ -172,7 +194,7 @@ export function registerDesignTools(env: ToolEnv) {
     {
       title: "Create a design",
       description:
-        "OpenSCAD: saves new SCAD code as a design (version 1), validates it with OpenSCAD and returns errors, warnings and echo output with the affected source lines. A valid design comes back with an isometric image of the rendered model. Fails when the name is taken.",
+        "OpenSCAD: saves new SCAD code as a design (version 1), validates it with OpenSCAD and returns errors, warnings and echo output with the affected source lines. A valid design comes back with an image of the rendered model: isometric, or the sides listed in `views`. Fails when the name is taken.",
       inputSchema: z.object({
         name: designName,
         code: z.string().min(1).describe("Complete OpenSCAD source of the design."),
@@ -182,13 +204,14 @@ export function registerDesignTools(env: ToolEnv) {
           .optional()
           .describe("One line on what the part is and what it is for."),
         preview: previewArg,
+        views: previewViewsArg,
       }),
       annotations: WRITE,
     },
-    safe(async ({ name, code, description, preview }, ctx) => {
+    safe(async ({ name, code, description, preview, views }, ctx) => {
       await ensureWorkspace(config);
       const saved = await createDesign(config, { name, code, description });
-      const checked = await checkDesign(env, saved, ctx, wantPreview(preview));
+      const checked = await checkDesign(env, saved, ctx, wantPreview(preview), views);
       return result(
         [
           `Created design "${saved.paths.slug}" (version 1, ${saved.saved.lines} lines): ${saved.paths.scad}`,
@@ -226,10 +249,11 @@ export function registerDesignTools(env: ToolEnv) {
         code: z.string().min(1).optional().describe("Complete new source. Use this or `edits`."),
         note: z.string().max(200).optional().describe("What changed, for the version history."),
         preview: previewArg,
+        views: previewViewsArg,
       }),
       annotations: WRITE,
     },
-    safe(async ({ name, edits, code, note, preview }, ctx) => {
+    safe(async ({ name, edits, code, note, preview, views }, ctx) => {
       if ((edits === undefined) === (code === undefined)) {
         throw new UserError("Pass either `edits` or `code`, not both and not neither.");
       }
@@ -239,7 +263,7 @@ export function registerDesignTools(env: ToolEnv) {
         note,
         code: code ?? ((current) => applyEdits(current, edits!)),
       });
-      const checked = await checkDesign(env, saved, ctx, wantPreview(preview));
+      const checked = await checkDesign(env, saved, ctx, wantPreview(preview), views);
       return result(
         [
           `Saved "${saved.paths.slug}" as version ${saved.saved.version} (${saved.saved.lines} lines${edits ? `, ${edits.length} edit${edits.length === 1 ? "" : "s"}` : ""}).`,

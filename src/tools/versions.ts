@@ -6,7 +6,7 @@ import { type DesignParameter, formatParameter, readParameters } from "../opensc
 import { summarizeChanges } from "../workspace/changes.js";
 import { listVersions, readDesign, readVersion, saveDesign } from "../workspace/designs.js";
 import { rewriteParameters } from "../workspace/params.js";
-import { checkDesign, designName, externalNote } from "./designs.js";
+import { checkDesign, designName, externalNote, previewViewsArg } from "./designs.js";
 import { paramsArg, READ, result, safe, type ToolEnv, WRITE } from "./util.js";
 
 /** Checks a new value against what the parameter is. Returns a note for values outside the slider range. */
@@ -70,10 +70,11 @@ export function registerVersionTools(env: ToolEnv) {
         name: designName,
         version: z.number().int().positive().describe("The version to bring back (see list_versions)."),
         preview: z.boolean().optional().describe("Attach an image of the restored model. Default: true."),
+        views: previewViewsArg,
       }),
       annotations: WRITE,
     },
-    safe(async ({ name, version, preview }, ctx) => {
+    safe(async ({ name, version, preview, views }, ctx) => {
       const before = await readDesign(config, name);
       const old = await readVersion(before.paths, version);
       const saved = await saveDesign(config, {
@@ -83,7 +84,7 @@ export function registerVersionTools(env: ToolEnv) {
         note: `Restored version ${version}`,
         code: old.code,
       });
-      const checked = await checkDesign(env, saved, ctx, wantPreview(preview));
+      const checked = await checkDesign(env, saved, ctx, wantPreview(preview), views);
       return result(
         [
           `Restored version ${version} of "${saved.paths.slug}" as version ${saved.saved.version}. Version ${before.meta.version} and the ones before it stay available.`,
@@ -108,10 +109,11 @@ export function registerVersionTools(env: ToolEnv) {
         name: designName,
         params: paramsArg,
         preview: z.boolean().optional().describe("Attach an image of the changed model. Default: true."),
+        views: previewViewsArg,
       }),
       annotations: WRITE,
     },
-    safe(async ({ name, params, preview }, ctx) => {
+    safe(async ({ name, params, preview, views }, ctx) => {
       const design = await readDesign(config, name);
       const { bin } = await env.openscad();
       const known = await readParameters(bin, design, config, ctx.mcpReq.signal);
@@ -152,7 +154,7 @@ export function registerVersionTools(env: ToolEnv) {
         note: summary.slice(0, 200),
         code: () => rewritten.code,
       });
-      const checked = await checkDesign(env, saved, ctx, wantPreview(preview));
+      const checked = await checkDesign(env, saved, ctx, wantPreview(preview), views);
       return result(
         [
           `Saved "${saved.paths.slug}" as version ${saved.saved.version}: ${summary}.`,

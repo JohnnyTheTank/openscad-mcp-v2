@@ -17,6 +17,15 @@ export const printerArg = z
     'Printer to check against: a configured or built-in profile id (e.g. "a1mini") or a build volume "WIDTHxDEPTHxHEIGHT" in mm. Default: every configured profile.',
   );
 
+/** Below this thickness a result is a face where two parts touch, not an overlapping volume. */
+const FLAT_MM = 0.01;
+
+/** The axis along which the geometry has no thickness, if any. */
+export function flatAxis(size: [number, number, number]): "x" | "y" | "z" | undefined {
+  const i = size.findIndex((s) => s < FLAT_MM);
+  return i < 0 ? undefined : (["x", "y", "z"] as const)[i];
+}
+
 /** The run failed only because nothing was left to export. */
 export function isEmptyModel(report: Validation): boolean {
   return (
@@ -33,7 +42,7 @@ export function registerAnalyzeTools(env: ToolEnv) {
     {
       title: "Analyze a design",
       description:
-        "OpenSCAD: renders the final geometry of a design and reports its size and bounding box in mm, facet count, whether the mesh is a closed solid, whether the part sits on z = 0, and whether it fits the build volume of each configured printer (also turned 90° around Z). Writes no file. `params` analyzes a variant without changing the design; a variant without geometry (for example an intersection of two parts that do not touch) is reported as empty, not as an error.",
+        "OpenSCAD: renders the final geometry of a design and reports its size and bounding box in mm, facet count, whether the mesh is a closed solid, whether the part sits on z = 0, and whether it fits the build volume of each configured printer (also turned 90° around Z). Writes no file. `params` analyzes a variant without changing the design; a variant without geometry (for example an intersection of two parts that do not touch) is reported as empty, not as an error, and one without thickness (parts that only touch) as touching.",
       inputSchema: z.object({ name: designName, printer: printerArg, params: paramsArg }),
       annotations: READ,
     },
@@ -88,14 +97,19 @@ export function registerAnalyzeTools(env: ToolEnv) {
           );
         }
         const geo = describeGeometry(built.geometry, printers, design.code);
+        const flat = overrides.length ? flatAxis(built.geometry.size) : undefined;
+        const touching = flat
+          ? `Touching only: the result is 0 mm thick in ${flat.toUpperCase()}, a face and not a volume. If the overrides switch on an overlap check, the parts touch there (for example a lid resting on a rim) but do not overlap.`
+          : undefined;
         return result(
-          [head, note, externalNote(design.external), ...geo.lines, formatValidation(built.report)]
+          [head, note, externalNote(design.external), touching, ...geo.lines, formatValidation(built.report)]
             .filter(Boolean)
             .join("\n"),
           {
             name: design.paths.slug,
             version: design.meta.version,
             ...geo.data,
+            ...(flat ? { touching_only: true } : {}),
             ...validationData(built.report),
           },
         );

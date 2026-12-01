@@ -4,6 +4,9 @@
 
 ### Added
 
+- `views` on `create_design`, `update_design`, `set_parameters` and `restore_version`: the attached image shows the sides asked for (e.g. `["iso", "bottom"]` for features on the underside) instead of always the isometric view.
+- `render_views` with `section: {axis, at}` cuts the model open at a plane (through a full render to a mesh, so parameter overrides still apply); the cut faces are orange, a plane that misses the model is reported with the model's extent.
+- `analyze_design` with parameter overrides calls a result without thickness "Touching only": two parts whose faces meet (a lid resting on a rim) but do not overlap.
 - `openscad-mcp-v2 --check` prints the setup report of `check_setup` in a terminal and exits with 1 when something is missing, so a setup script or coding agent can check the installation without an MCP client.
 - README: a prompt for a coding agent that sets everything up, the ChatGPT desktop app, and one collapsible setup block per client.
 

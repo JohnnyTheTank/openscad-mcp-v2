@@ -189,6 +189,20 @@ describe("analyze_design", () => {
     expect(r.data).toMatchObject({ ok: false });
   });
 
+  it("calls a variant without thickness touching, not overlapping", async () => {
+    await mcp.call("update_design", {
+      name: "part",
+      code: "show_overlap = false; // FAKE:size=61,61,0\n",
+      preview: false,
+    });
+    const r = await mcp.call("analyze_design", { name: "part", params: { show_overlap: true } });
+    expect(r.text).toContain("Touching only: the result is 0 mm thick in Z, a face and not a volume.");
+    expect(r.data).toMatchObject({ touching_only: true });
+    // Without overrides a flat model is just measured.
+    const plain = await mcp.call("analyze_design", { name: "part" });
+    expect(plain.text).not.toContain("Touching only");
+  });
+
   it("reports a variant without geometry as empty: an overlap check that finds nothing", async () => {
     await mcp.call("update_design", {
       name: "part",
