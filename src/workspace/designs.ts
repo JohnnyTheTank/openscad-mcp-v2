@@ -15,7 +15,7 @@
  * ever overwritten. Changes made outside the server (typing in OpenSCAD's editor) are picked up
  * as a version of their own before the next write.
  */
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { chmod, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { type Config, expandHome } from "../config.js";
@@ -70,22 +70,28 @@ async function readJson<T>(file: string): Promise<T | undefined> {
   }
 }
 
+/** A file name next to `file` that nobody can have prepared: random, and created exclusively by the caller. */
+export const scratchName = (file: string, suffix: string) =>
+  path.join(path.dirname(file), `.${path.basename(file)}.${randomBytes(6).toString("hex")}.${suffix}`);
+
 /**
  * Write to a temporary file in the same folder, then rename: readers never see half a file, and
  * OpenSCAD's automatic reload picks the new file up. An existing file keeps its permissions.
+ * The temporary file has a random name and is created exclusively (`wx`), so a symlink placed
+ * there by someone else (a linked file can lie in a shared folder) is never followed.
  */
 export async function writeAtomic(file: string, content: string): Promise<void> {
-  const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.tmp`);
+  const tmp = scratchName(file, "tmp");
   const mode = await stat(file).then(
     (s) => s.mode & 0o7777,
     () => undefined,
   );
   try {
-    await writeFile(tmp, content, "utf8");
+    await writeFile(tmp, content, { encoding: "utf8", flag: "wx" });
     if (mode !== undefined) await chmod(tmp, mode);
     await rename(tmp, file);
   } catch (e) {
-    await rm(tmp, { force: true });
+    if ((e as NodeJS.ErrnoException).code !== "EEXIST") await rm(tmp, { force: true });
     throw e;
   }
 }
@@ -112,10 +118,15 @@ function checkCode(code: string): void {
   if (code.includes("\u0000")) throw new UserError("The code contains NUL characters.");
 }
 
+/** OpenSCAD reads an argument that starts with "-" as an option, also a file name. */
+const optionLike = (file: string) => path.basename(file).startsWith("-");
+
 /** The linked file named in design.json, when it is a usable one (the file can be edited by hand). */
 function linkedFile(meta: DesignMeta | undefined): string | undefined {
   const file = meta?.file;
-  return typeof file === "string" && path.isAbsolute(file) && /\.scad$/i.test(file) ? file : undefined;
+  return typeof file === "string" && path.isAbsolute(file) && /\.scad$/i.test(file) && !optionLike(file)
+    ? file
+    : undefined;
 }
 
 /** A design's paths, with `scad` pointing at the linked file for a linked design. */
@@ -231,6 +242,30 @@ async function changesSince(
 }
 
 /**
+ * The design's code, or undefined when its file does not exist. Only regular .scad files of at most
+ * MAX_CODE_BYTES are read: design.json and the workspace can be changed by hand or synced from
+ * elsewhere, and a symlink there must not hand another file (a key, a config) to the model. A
+ * workspace design's file must really lie in the workspace; a linked design's file must really be
+ * a .scad file.
+ */
+async function readScad(config: Pick<Config, "workspace">, paths: DesignPaths): Promise<string | undefined> {
+  const real = await realpath(paths.scad).catch(() => undefined);
+  if (!real) return undefined;
+  const refuse = (why: string) =>
+    new UserError(`The file of design "${paths.slug}" (${paths.scad}) ${why}, so it is not read.`);
+  if (paths.linked) {
+    if (path.extname(real).toLowerCase() !== ".scad")
+      throw refuse("points to a file that is not a .scad file");
+  } else if (!isInside(await realWorkspace(config), real)) {
+    throw refuse("points outside the design workspace");
+  }
+  const s = await stat(real);
+  if (!s.isFile()) throw refuse("is not a regular file");
+  if (s.size > MAX_CODE_BYTES) throw refuse("is larger than 1 MB");
+  return readFile(real, "utf8");
+}
+
+/**
  * Loads a design and brings its history up to date: a .scad file that differs from the latest
  * version (edited in OpenSCAD's editor, or a folder made by hand) is saved as a new version.
  */
@@ -239,7 +274,7 @@ async function load(
   name: string,
 ): Promise<Design & { external?: VersionMeta }> {
   const paths = await resolvePaths(config, name);
-  const code = await readFile(paths.scad, "utf8").catch(() => undefined);
+  const code = await readScad(config, paths);
   if (code === undefined) throw await notFound(config, paths);
   let meta = await readJson<DesignMeta>(paths.meta);
   const versions = await listVersions(paths);
@@ -284,7 +319,7 @@ export function readDesign(
  */
 export async function readDesignCode(config: Pick<Config, "workspace">, name: string): Promise<string> {
   const paths = await resolvePaths(config, name);
-  const code = await readFile(paths.scad, "utf8").catch(() => undefined);
+  const code = await readScad(config, paths);
   if (code === undefined) throw await notFound(config, paths);
   return code;
 }
@@ -469,6 +504,11 @@ export async function resolveScadFile(input: string): Promise<string> {
     throw new UserError(`${given} is not a file. find_scad_files lists the .scad files in a folder.`);
   if (path.extname(real).toLowerCase() !== ".scad") {
     throw new UserError(`${given} is not an OpenSCAD file. Only .scad files can be linked.`);
+  }
+  if (optionLike(real)) {
+    throw new UserError(
+      `${given} starts with "-", which OpenSCAD reads as an option instead of a file name. Rename the file (e.g. without the dash) and link it again.`,
+    );
   }
   if (s.size > MAX_CODE_BYTES) throw new UserError(`${given} is larger than 1 MB.`);
   return real;

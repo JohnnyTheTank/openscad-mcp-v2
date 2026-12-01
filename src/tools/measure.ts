@@ -19,6 +19,9 @@ const label = z.string().max(60).optional().describe('What is measured, e.g. "ga
 /** More segments than this on one line are summarised; the model rarely needs them all. */
 const MAX_SEGMENTS = 40;
 
+/** A larger STL is not read into memory: a model that big is not a printable part. */
+const MAX_STL_BYTES = 256 * 1024 * 1024;
+
 const where = (p: Vec3) => `(${p.map(mm).join(", ")})`;
 
 export function formatSegments(segments: Segment[]): string {
@@ -101,6 +104,11 @@ export function registerMeasureTools(env: ToolEnv) {
           return result(
             [...head, formatValidation(built.report), "No geometry to measure."].filter(Boolean).join("\n"),
             { ...base, ...validationData(built.report) },
+          );
+        }
+        if ((built.bytes ?? 0) > MAX_STL_BYTES) {
+          throw new UserError(
+            `The rendered model has ${Math.round((built.bytes ?? 0) / 1024 / 1024)} MB, more than measure_design reads (${MAX_STL_BYTES / 1024 / 1024} MB). Lower $fn or measure a simpler variant with \`params\`.`,
           );
         }
         const mesh = parseBinaryStl(await readFile(built.file));

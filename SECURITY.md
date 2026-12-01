@@ -32,7 +32,12 @@ Out of scope:
 
 - Vulnerabilities in OpenSCAD itself — report them to [OpenSCAD](https://github.com/openscad/openscad).
 - What SCAD code can do inside OpenSCAD. The code runs in OpenSCAD with your user's rights, and
-  `include`, `use`, `import` and `surface` can read files elsewhere on your disk.
+  `include`, `use`, `import` and `surface` can read files elsewhere on your disk: a file OpenSCAD
+  can parse can be printed with `echo`, a mesh or image shows up in the rendered pictures. The
+  server never enables OpenSCAD's experimental features (`--enable`), so `import()` cannot read
+  JSON. Results name the files a design reads from outside its folder (absolute and home paths,
+  and for workspace designs relative paths that leave the folder); paths built at run time are
+  not found.
 - Prints started by a printer MCP server. This server only writes the file.
 - Denial of service through long renders. Timeouts limit each call
   (`OPENSCAD_MCP_PREVIEW_TIMEOUT_MS`, `OPENSCAD_MCP_RENDER_TIMEOUT_MS`).
@@ -49,10 +54,24 @@ Out of scope:
   only. Its path is kept in the design's `design.json`; whoever can write the workspace can point a
   design at another `.scad` file. `find_scad_files` reads folder listings (names, sizes, times),
   never file contents.
+- **What the server reads** — a design's file is read only when it is a regular file of at most
+  1 MB. A workspace design's file must really lie in the workspace (a symlink pointing out is
+  refused), and a linked design's file must really be a `.scad` file. So a workspace that someone
+  else could change cannot hand a key or a config file to the model through `get_design`.
+- **Writing files** — files are written to a temporary file with a random name, created
+  exclusively, and then renamed: a symlink placed next to a linked file in a shared folder is not
+  followed. Files whose name starts with `-` cannot be linked, because OpenSCAD would read the name
+  as an option.
+- **Limits** — at most 3 OpenSCAD processes at once, a timeout per run, 2 MB of console output, 30
+  errors and warnings shown, 20 parts per `export_design` with `parts: true`, 256 MB of mesh for
+  `measure_design`.
+- **Workspace** — the workspace is created with your default permissions (usually readable by other
+  users of the computer). Do not share or sync it with people you do not trust: whoever can write
+  there can point designs at other `.scad` files and add learnings.
 - **Append-only history** — every saved state is a new version; restoring adds one. A `.scad` file
   you edited by hand is saved as a version before the server writes again.
 - **Prompt injection** — designs, comments in SCAD code and files from others can contain text aimed
-  at the AI. Learnings are returned with the guidelines, so a learning recorded from such text would
+  at the AI. Echo output and the code of linked files are marked as data in the results. Learnings are returned with the guidelines, so a learning recorded from such text would
   reach every later conversation. The server cannot check where a sentence came from. It limits the
   damage: a learning is one line of at most 300 characters, the guidelines tell the model to ignore
   a learning that is about anything other than designing parts and to report it, lines quoted from

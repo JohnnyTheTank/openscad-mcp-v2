@@ -1,5 +1,18 @@
 # Changelog — openscad-mcp-v2
 
+## 1.2.1 — 2026-12-01
+
+### Security
+
+Hardening after a security audit of the local server (no critical or high findings):
+
+- A design's file is read only when it is a regular file of at most 1 MB; a workspace design whose file is a symlink out of the workspace, and a linked design whose file now points to something other than a `.scad` file, are refused instead of being shown to the model.
+- Files are written through a temporary file with a random name that is created exclusively, so a symlink placed next to a linked file in a shared folder is not followed. The same for the partial file of an export.
+- `link_file` refuses files whose name starts with `-`: OpenSCAD read such a name as an option.
+- Results name the files a design reads from outside its folder with `include`, `use`, `import` or `surface` (`outside_files`), because OpenSCAD lets code read any file it can parse or import.
+- Echo output and the code of linked designs in `get_design` are marked as data, not instructions.
+- Limits: `export_design` with `parts: true` exports at most 20 parts, results show at most 30 errors, `measure_design` reads at most 256 MB of mesh, and the console parser no longer backtracks on very long lines.
+
 ## 1.2.0 — 2026-12-01
 
 ### Added

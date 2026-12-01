@@ -24,6 +24,9 @@ const LAYOUT_VALUES = new Set(["all", "print", "layout", "assembled", "assembly"
 const NO_PARTS =
   'For `parts: true` the design needs a string parameter `part` with a Customizer list of its parts, e.g. `part = "all"; // [all, box, lid]`, where "all" is the print layout and every other value draws that one part alone, on z = 0 in its print orientation. Add it with update_design, or export without `parts`.';
 
+/** At most this many parts per export: each is a full render, and a file can list any number of values. */
+export const MAX_PARTS = 20;
+
 /** The values of the design's `part` parameter that each stand for one part. */
 export function partValues(parameters: DesignParameter[]): string[] {
   const part = parameters.find((p) => p.name === "part");
@@ -32,7 +35,13 @@ export function partValues(parameters: DesignParameter[]): string[] {
     .map((o) => o.value)
     .filter((v): v is string => typeof v === "string" && !LAYOUT_VALUES.has(v.toLowerCase()));
   if (values.length === 0) throw new UserError(NO_PARTS);
-  return [...new Set(values)];
+  const unique = [...new Set(values)];
+  if (unique.length > MAX_PARTS) {
+    throw new UserError(
+      `The \`part\` parameter lists ${unique.length} parts; \`parts: true\` exports at most ${MAX_PARTS} at once. Export single parts with \`params\` {"part": "<value>"} instead.`,
+    );
+  }
+  return unique;
 }
 
 export function registerExportTools(env: ToolEnv) {
