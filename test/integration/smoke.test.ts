@@ -1,4 +1,5 @@
 /** Runs against the real OpenSCAD when it is installed; skipped otherwise. */
+import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { locateOpenScad } from "../../src/openscad/locate.js";
 import { type Connected, connect, type TestEnv, testEnv } from "../helpers.js";
@@ -50,6 +51,54 @@ describe.skipIf(!real)("with the real OpenSCAD", () => {
     // IHDR: width and height as configured.
     expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual(env.config.imageSize);
     expect(png.length).toBeGreaterThan(2000);
+  });
+
+  it("measures the model, checks the printers and exports a real 3MF and STL", async () => {
+    const analysis = await mcp.call("analyze_design", { name: "smoke-bracket" });
+    expect(analysis.text).toContain("Size: 40 × 20 × 10 mm (X × Y × Z).");
+    expect(analysis.text).toContain("Mesh: closed solid");
+    expect(analysis.text).toContain("Bed contact: the lowest point is on z = 0.");
+    expect(analysis.text).toContain("Bambu Lab A1 mini [a1mini] 180 × 180 × 180 mm: fits.");
+
+    const exported = await mcp.call("export_design", { name: "smoke-bracket" });
+    const file = String(exported.data?.path);
+    expect(file).toMatch(/smoke-bracket-v0001\.3mf$/);
+    const zip = await readFile(file);
+    expect(zip.subarray(0, 4)).toEqual(Buffer.from([0x50, 0x4b, 0x03, 0x04]));
+    expect(zip.includes("3D/3dmodel.model")).toBe(true);
+    expect(exported.data).toMatchObject({ size_mm: [40, 20, 10], closed_solid: true, fits_all: true });
+
+    const variant = await mcp.call("export_design", {
+      name: "smoke-bracket",
+      format: "stl",
+      params: { width: 300 },
+    });
+    expect(variant.text).toContain("Size: 300 × 20 × 10 mm");
+    expect(variant.text).toContain("DOES NOT FIT");
+    const stl = await readFile(String(variant.data?.path));
+    // Binary STL: 80 byte header, then the triangle count, 50 bytes per triangle.
+    expect(stl.length).toBe(84 + stl.readUInt32LE(80) * 50);
+  });
+
+  it("reads and changes parameters", async () => {
+    const listed = await mcp.call("set_parameters", { name: "smoke-bracket" });
+    expect(listed.text).toContain("- width = 40 (number)");
+    const changed = await mcp.call("set_parameters", {
+      name: "smoke-bracket",
+      params: { width: 50 },
+      preview: false,
+    });
+    expect(changed.text).toContain("width: 40 → 50");
+    expect((await mcp.call("analyze_design", { name: "smoke-bracket" })).text).toContain(
+      "Size: 50 × 20 × 10 mm",
+    );
+    await mcp.call("restore_version", { name: "smoke-bracket", version: 1, preview: false });
+  });
+
+  it("renders several views", async () => {
+    const r = await mcp.call("render_views", { name: "smoke-bracket", views: ["front", "top"] });
+    expect(r.images).toHaveLength(2);
+    expect(r.text).toContain("2 of 2 views rendered (render");
   });
 
   it("finds a syntax error with its line", async () => {

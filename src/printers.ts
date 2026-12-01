@@ -22,6 +22,9 @@ export const BUILT_IN_PRINTERS: PrinterProfile[] = [
   profile("p1s", "Bambu Lab P1S", 256, 256, 256),
   profile("x1c", "Bambu Lab X1 Carbon", 256, 256, 256),
   profile("x1e", "Bambu Lab X1E", 256, 256, 256),
+  profile("h2s", "Bambu Lab H2S", 340, 320, 340),
+  // What one nozzle reaches; with both nozzles in use the shared area is 300 mm wide.
+  profile("h2d", "Bambu Lab H2D", 325, 320, 325),
   profile("mk4", "Prusa MK4", 250, 210, 220),
   profile("mini", "Prusa MINI", 180, 180, 180),
   profile("ender3", "Creality Ender-3", 220, 220, 250),

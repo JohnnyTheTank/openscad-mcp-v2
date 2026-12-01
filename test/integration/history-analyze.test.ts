@@ -186,3 +186,81 @@ describe("analyze_design", () => {
     expect(r.data).toMatchObject({ ok: false });
   });
 });
+
+describe("export_design", () => {
+  it("writes a 3MF named after the version and reports path, size, fit and orientation", async () => {
+    await mcp.call("update_design", {
+      name: "part",
+      code: `${CODE}// FAKE:size=200,84,24\n`,
+      preview: false,
+    });
+    const r = await mcp.call("export_design", { name: "part" });
+    expect(r.isError).toBe(false);
+    const file = path.join(env.config.workspace, "part", "exports", "part-v0002.3mf");
+    expect(r.text).toContain('Exported "part" version 2 as 3MF');
+    expect(r.text).toContain(file);
+    expect(r.text).toContain("Size: 200 × 84 × 24 mm");
+    expect(r.text).toContain("A1 mini [a1mini] 180 × 180 × 180 mm: DOES NOT FIT");
+    expect(r.text).toContain("Print orientation (from the code): flat side on the bed.");
+    expect(r.text).toContain("Start a print only after the user asked for it in this conversation.");
+    expect(r.data).toMatchObject({
+      exported: true,
+      path: file,
+      format: "3mf",
+      version: 2,
+      fits_all: false,
+      size_mm: [200, 84, 24],
+    });
+    expect(path.isAbsolute(String(r.data?.path))).toBe(true);
+    expect((await readFile(file)).subarray(0, 2).toString()).toBe("PK");
+
+    const call = (await env.calls()).at(-1)!;
+    expect(call.args.slice(0, 4)).toEqual([
+      "-o",
+      expect.stringContaining("part-v0002.3mf"),
+      "--export-format",
+      "3mf",
+    ]);
+    expect(call.args).toContain("export-3mf/meta-data-title=part");
+    // Only the finished file is left behind.
+    expect(await readdir(path.join(env.config.workspace, "part", "exports"))).toEqual(["part-v0002.3mf"]);
+  });
+
+  it("exports binary STL and variants under their own name", async () => {
+    const r = await mcp.call("export_design", {
+      name: "part",
+      format: "stl",
+      params: { width: 60 },
+      printer: "a1mini",
+    });
+    expect(r.text).toContain("as STL");
+    expect(r.text).toContain("Exported with parameter overrides: width.");
+    expect(String(r.data?.path)).toMatch(/part-v0001-[0-9a-f]{6}\.stl$/);
+    const call = (await env.calls()).at(-1)!;
+    expect(call.args.slice(2, 4)).toEqual(["--export-format", "binstl"]);
+    expect(call.args.join(" ")).toContain("-D width=60");
+    expect(r.text).not.toContain("[a1] 256");
+    // The design itself is unchanged.
+    expect((await mcp.call("get_design", { name: "part" })).data).toMatchObject({ version: 1, code: CODE });
+  });
+
+  it("includes changes typed in OpenSCAD's editor", async () => {
+    await writeFile(path.join(env.config.workspace, "part", "part.scad"), `${CODE}// by hand\n`);
+    const r = await mcp.call("export_design", { name: "part" });
+    expect(r.text).toContain("kept as version 2");
+    expect(String(r.data?.path)).toContain("part-v0002.3mf");
+  });
+
+  it("writes no file when the model has errors", async () => {
+    await mcp.call("update_design", {
+      name: "part",
+      code: "wall = 0.5;\n\nassert(wall >= 1.2); // FAKE:assert\n",
+      preview: false,
+    });
+    const r = await mcp.call("export_design", { name: "part" });
+    expect(r.text).toContain('Not exported: "part" version 2 could not be built.');
+    expect(r.text).toContain('"wall too thin"');
+    expect(r.data).toMatchObject({ exported: false, ok: false });
+    expect(await readdir(path.join(env.config.workspace, "part", "exports"))).toEqual([]);
+  });
+});

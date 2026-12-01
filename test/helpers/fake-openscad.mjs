@@ -107,7 +107,7 @@ function run() {
   for (const out of outputs) {
     if (out.endsWith(".png")) {
       writeFileSync(out, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]));
-    } else if (out.endsWith(".3mf")) {
+    } else if (format === "3mf" || out.endsWith(".3mf")) {
       writeFileSync(out, Buffer.concat([Buffer.from("PK\u0003\u0004"), Buffer.from("fake 3mf")]));
     } else {
       writeFileSync(out, Buffer.from("fake stl"));
