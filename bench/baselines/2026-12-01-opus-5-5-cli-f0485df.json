@@ -132,29 +132,19 @@
         "turns": [
           {
             "prompt": "Design a Gridfinity bin 2 × 1 units, 6 units tall (42 mm grid, 7 mm height units, outer size 83.5 × 41.5 mm), with the standard base profile under each unit, a stacking lip, three equal compartments along X and a label tab at the back. Centre it on the origin.",
-            "tools": [
-              "get_guidelines",
-              "create_design",
-              "render_views",
-              "analyze_design"
-            ],
+            "tools": ["get_guidelines", "create_design", "render_views", "analyze_design"],
             "steps": 5,
             "reply": "I've made the Gridfinity bin as design `gridfinity-bin-2x1x6`. It renders as one closed solid with no errors and fits on your Bambu A1. I checked the isometric and bottom views and a cut through the side.\n\n**Size:** 83.5 × 41.5 × 45.8 mm, centred on the origin in X and Y, with the feet on z = 0. That's 6 × 7 = 42 mm for the body plus 3.8 mm of stacking lip.\n\n**What's in it:**\n- **Base:** one foot under each of the two units, using the standard Gridfinity profile. From the bottom: a 0.8 mm 45° chamfer, 1.8 mm straight, then a 2.15 mm 45° chamfer (4.75 mm in total). Each foot is 35.6 mm wide at the bottom with 0.8 mm corners and 41.5 mm at the top with 3.75 mm corners.\n- **Walls and floor:** 1.2 mm walls and a 2.25 mm floor, so the inside floor is at z = 7 mm.\n- **Stacking lip:** the standard 0.7 / 1.8 / 1.9 mm profile. Underneath it, a 45° slope joins it to the wall, so it prints without supports. A bin stacked on top drops in so its feet sit at z = 42.\n- **Compartments:** three equal ones along X, each about 26.2 mm wide inside, with 1.2 mm dividers. The dividers stop 1 mm below z = 42 so they don't touch the feet of a stacked bin.\n- **Label tab:** runs the full width along the back wall, 12 mm deep. Its top is flat at z = 40.6, just below the lip, and its underside slopes at 45°, so it needs no supports.\n\n**My assumptions:**\n- **Lip top:** I flattened it to 0.6 mm instead of a sharp edge, which is why the lip adds 3.8 mm instead of the full 4.4 mm.\n- **Floor height:** I put the inside floor at one height unit (7 mm).\n- **Tab:** I made one tab across all three compartments, not one per compartment.\n\n**How to print it:** standing on its feet with the opening up, no supports needed.\n\nAll sizes are settings at the top of the file, so you can change the number of units, the height, the number of compartments, the tab depth and so on.\n\n**Possible additions:**\n1. Magnet holes in the feet (6 × 2 mm), with or without holes for screws.\n2. Separate label tabs, one per compartment, so each can have its own label.\n3. A curved front edge inside each compartment, so small parts are easier to scoop out."
           },
           {
             "prompt": "Add 6 × 2 mm magnet holes in the bottom of each base unit, at the four Gridfinity positions (26 mm apart).",
-            "tools": [
-              "update_design",
-              "measure_design"
-            ],
+            "tools": ["update_design", "measure_design"],
             "steps": 3,
             "reply": "I added the magnet holes: four in the bottom of each foot, so eight in total. The design renders with no errors, and I checked the hole sizes and positions by measuring the model.\n\n**Size and position:**\n- The holes are 6.5 mm across and 2.4 mm deep. That's the usual Gridfinity size, which leaves room for 6 × 2 mm magnets and a drop of glue.\n- In each foot the holes are 26 mm apart, centre to centre, in both X and Y (±13 mm from the middle of the foot).\n- The measurements match: the holes are 6.5 mm wide at x = ±34 and ±8 mm, and there's 2.35 mm of material between each hole and the outer face of the foot.\n- There's 4.6 mm of solid material above each hole before the inside floor starts, so no hole opens into a compartment.\n\n**Printing:** the bin still prints standing on its feet with no supports. The tops of the holes are short 6.5 mm bridges, which print cleanly.\n\n**Settings:** you can turn the holes off with `magnet_holes = false`. You can also change the diameter, depth and spacing, for example to 6.2 mm for a tighter press fit without glue."
           },
           {
             "prompt": "Use four compartments instead of three.",
-            "tools": [
-              "set_parameters"
-            ],
+            "tools": ["set_parameters"],
             "steps": 2,
             "reply": "The bin now has four equal compartments along X. It renders with no errors, and the image shows all four.\n\n- **Width:** each compartment is about 19.4 mm wide inside, with three 1.2 mm dividers between them.\n- **Middle divider:** it sits at x = 0, right above the gap between the two feet. That's fine because the floor is solid all the way across.\n- **No other changes:** the label tab still runs across all compartments, and the magnet holes, stacking lip and outer size are the same."
           }
@@ -306,31 +296,19 @@
         "turns": [
           {
             "prompt": "Design a Gridfinity bin 2 × 1 units, 6 units tall (42 mm grid, 7 mm height units, outer size 83.5 × 41.5 mm), with the standard base profile under each unit, a stacking lip, three equal compartments along X and a label tab at the back. Centre it on the origin.",
-            "tools": [
-              "get_guidelines",
-              "create_design",
-              "render_views",
-              "analyze_design",
-              "measure_design"
-            ],
+            "tools": ["get_guidelines", "create_design", "render_views", "analyze_design", "measure_design"],
             "steps": 6,
             "reply": "I've designed the bin, and it checks out: the shape is one closed solid, it sits on z = 0, it is centred on the origin, and it fits your Bambu A1.\n\n**Measured size:** 83.5 × 41.5 × 46.4 mm. That is 6 × 7 = 42 mm of body plus the 4.4 mm stacking lip on top.\n\n**What's in it**\n- **Base:** one standard Gridfinity foot under each of the two units. From the bed up, each foot has a 0.8 mm 45° slope, 1.8 mm straight up, then a 2.15 mm 45° slope (4.75 mm total). The feet are 41.5 mm square with 3.75 mm corner radius at the top.\n- **Stacking lip:** the standard 0.7 / 1.8 / 1.9 mm profile, 2.6 mm wide. A 45° ledge underneath supports it, so it prints without supports. The opening measures 37.7 mm in the vertical section of the lip.\n- **Compartments:** three equal ones, each 26.23 mm wide. Walls and dividers are 1.2 mm thick. The inner floor is at 6 mm.\n- **Label tab:** a 12 mm deep shelf along the back wall, running the full length. Its top is flat and its underside slopes at 45°, so it needs no supports.\n- **Stacking clearance:** the tops of the dividers and the tab are 1 mm below the lip (at 41 mm), so the feet of a bin stacked on top don't hit them.\n\n**My assumptions** (all can be changed in the file):\n- \"6 units tall\" means a 42 mm body with the lip added on top, as most Gridfinity generators do.\n- The label tab runs across all three compartments rather than one tab per compartment.\n- The base has no holes for magnets or screws.\n- The top edge of the lip is sharp, as in the standard profile.\n\nAll dimensions are settings at the top of the file (grid units, height units, number of compartments, wall and divider thickness, tab depth, base and lip profile). The same file can also make other sizes, such as 3×2×4.\n\n**Possible next steps:**\n1. Add 6 × 2 mm magnet holes and M3 screw holes in the feet, with an on/off setting.\n2. Round the inside edge where the floor meets the front wall, so small parts are easier to scoop out.\n3. Give each compartment its own label tab instead of one long one.\n\nThe file is at `/var/folders/cy/5nzzgk9d3ql_qhzzc71j94f00000gn/T/openscad-bench-ws-ClU5Cw/gridfinity-bin-2x1x6/gridfinity-bin-2x1x6.scad`. I can export an STL or 3MF when you want one."
           },
           {
             "prompt": "Add 6 × 2 mm magnet holes in the bottom of each base unit, at the four Gridfinity positions (26 mm apart).",
-            "tools": [
-              "update_design",
-              "measure_design"
-            ],
+            "tools": ["update_design", "measure_design"],
             "steps": 3,
             "reply": "I've added the magnet holes: 8 in total, 4 under each grid unit. The render is clean, and I measured the result rather than estimating from the image.\n\n- **Positions:** the hole centres are ±13 mm from the centre of each foot, so 26 mm apart in X and in Y, as the standard specifies.\n- **Hole size:** 6.5 mm across × 2.4 mm deep (measured). That is 0.5 mm wider and 0.4 mm deeper than the 6 × 2 mm magnet, so it can be pressed in and sit flush or slightly below the surface.\n- **Material left around them:** 2.35 mm between each hole and the edge of the foot. Above each hole there is 3.6 mm of solid material up to the inside floor, so nothing shows through into the compartments.\n- **Printing:** the holes face down on the bed and are blind pockets, so they need no supports.\n\nThe new settings are in a **Magnet holes** group: an on/off switch, magnet size, the two clearances and the 26 mm spacing. If the magnets turn out loose or too tight on your printer, change `magnet_diameter_clearance`. Try 0.3 for a tighter press fit, or keep 0.5 and glue them in."
           },
           {
             "prompt": "Use four compartments instead of three.",
-            "tools": [
-              "set_parameters",
-              "measure_design"
-            ],
+            "tools": ["set_parameters", "measure_design"],
             "steps": 3,
             "reply": "The bin now has four equal compartments along X. I measured each one at 19.4 mm wide (inside, along X); before, the three compartments were 26.2 mm each.\n\n- There are three dividers, each 1.2 mm thick, at x = −20.6, 0 and +20.6 mm. The middle one is exactly on the centre line.\n- The dividers still stop 1 mm below the lip, so bins still stack.\n- Nothing else changed: the outer size, base, magnet holes, stacking lip and full-length label tab are the same. The model still renders cleanly with no errors.\n\nThis was only a change to the `compartments_x` setting, so you can switch back to 3 or any other number the same way."
           }
@@ -482,31 +460,19 @@
         "turns": [
           {
             "prompt": "Design a Gridfinity bin 2 × 1 units, 6 units tall (42 mm grid, 7 mm height units, outer size 83.5 × 41.5 mm), with the standard base profile under each unit, a stacking lip, three equal compartments along X and a label tab at the back. Centre it on the origin.",
-            "tools": [
-              "get_guidelines",
-              "create_design",
-              "render_views",
-              "analyze_design",
-              "measure_design"
-            ],
+            "tools": ["get_guidelines", "create_design", "render_views", "analyze_design", "measure_design"],
             "steps": 6,
             "reply": "I built the bin and checked it. It renders as one closed solid with no errors, sits on z = 0, is centred on the origin, and measures **83.5 × 41.5 × 46 mm** (42 mm for the 6 units plus the stacking lip).\n\n**What it has**\n- **Base:** each of the two units has its own foot with the standard 0.8 / 1.8 / 2.15 mm profile. It's 35.6 mm square at the bottom and widens to 41.5 mm. I measured 37.2 mm across the straight section, which matches the spec.\n- **Walls and floor:** 1.2 mm walls and a 1.2 mm floor above the 5 mm base, so the floor of the compartments is at 6.2 mm.\n- **Three compartments:** each is 26.2 mm wide inside, split by two 1.2 mm dividers.\n- **Stacking lip:** uses the standard 0.7 / 1.8 / 1.9 mm profile, with a 45° slope underneath joining it to the wall so it prints without supports. The opening measures 37.7 mm across at the straight section, as expected.\n- **Label shelf:** 13 mm deep along the back wall, running across all three compartments, with a 45° underside so it needs no supports.\n\n**Assumptions I made**\n- I gave the top of the lip a 0.4 mm flat instead of a sharp edge, because a sharp edge prints badly. This only shortens the lip; a bin stacked on top sits on the sloped faces, so it rests at the same height.\n- The dividers and label shelf stop 1.4 mm below the lip ledge, so the feet of a bin stacked on top don't hit them.\n- The space inside the feet is solid. There are no magnet or screw holes.\n\nIt prints standing on its feet with no supports. Everything is set by parameters at the top of the file: unit counts in X, Y and height, number of compartments, wall thickness, and the label shelf depth.\n\n**Possible additions:**\n1. 6 × 2 mm magnet holes in the feet.\n2. A curved scoop along the front wall so small parts are easier to pick out.\n3. Separate labels per compartment instead of one continuous shelf, or a lighter base with hollow feet to save filament."
           },
           {
             "prompt": "Add 6 × 2 mm magnet holes in the bottom of each base unit, at the four Gridfinity positions (26 mm apart).",
-            "tools": [
-              "update_design",
-              "measure_design"
-            ],
+            "tools": ["update_design", "measure_design"],
             "steps": 3,
             "reply": "I added the magnet holes: eight in total, four under each base unit, all opening on the underside. The design renders with no errors, and I measured the holes to confirm the sizes below.\n\n- **Size:** 6.5 mm across × 2.4 mm deep, the usual Gridfinity hole for 6 × 2 mm magnets. That gives a snug press fit, and the magnet sits about 0.4 mm below the surface.\n- **Position:** the holes are 26 mm apart (±13 mm from the centre of each unit), with 2.35 mm of material between each hole and the edge of the foot.\n- **Floor above the holes:** 3.8 mm of solid material separates each hole from the compartment floor, so nothing shows through on the inside.\n\nThe holes open towards the print bed, so the bin still prints upright with no supports.\n\nNew settings at the top of the file: `magnet_holes` turns them on or off, and you can change the magnet size, fit, extra depth and spacing. If the magnets come out too tight or too loose on your printer, adjust `magnet_clearance` (the extra width added to the hole). If you want to glue the magnets in, set it to about 0.6–0.8 mm."
           },
           {
             "prompt": "Use four compartments instead of three.",
-            "tools": [
-              "set_parameters",
-              "measure_design"
-            ],
+            "tools": ["set_parameters", "measure_design"],
             "steps": 3,
             "reply": "The bin now has four equal compartments, each **19.4 mm** wide inside, separated by three 1.2 mm dividers. It renders with no errors, and I measured the widths.\n\nEverything else is the same: the 83.5 × 41.5 × 46 mm size, the feet with magnet holes, the stacking lip, and the label shelf at the back across all compartments.\n\nKeep in mind that the 13 mm label shelf takes up a fair share of the opening in a 19 mm compartment. If small parts get hard to reach, set `tab_depth` to about 10 mm."
           }
@@ -686,12 +652,7 @@
           },
           {
             "prompt": "Add a stop so it cannot open beyond 180°. Give the design a parameter `open_angle`, the angle between the leaves in degrees (180 = lying flat as printed, the default; smaller folds the hinge closed, larger opens it further), and a boolean parameter `show_overlap` that shows only the overlap of the two leaves.",
-            "tools": [
-              "update_design",
-              "analyze_design",
-              "analyze_design",
-              "analyze_design"
-            ],
+            "tools": ["update_design", "analyze_design", "analyze_design", "analyze_design"],
             "steps": 5,
             "reply": "I added the two parameters and made the stop explicit, but with 0.4 mm gaps the hinge can't stop at exactly 180°. It stops at about 188°.\n\n**The stop:** the hinge already had one. The lower half of every knuckle is filled down to the bed. If you open the hinge past flat, the bottom corner of that filled half swings into the end of the other leaf's plate. I didn't change the geometry. I added comments in the code that explain it, and the design now calculates and prints the angle where the stop engages: **188.3°**.\n\n**Why 188° and not 180°:** at 180° the stop faces must still be 0.4 mm apart, or they would fuse when printing. The leaves have to turn a little to close that gap. The axis is only 3 mm above the bed, so the stop can't sit further from it, and about 8° is the least play possible with a 0.4 mm gap.\n\n**New parameters:**\n- **`open_angle`** is the angle between the leaves. 180 is flat as printed and is the default; smaller folds the hinge closed and larger opens it further. It goes from 0 to 210 and replaces the old `fold_angle`.\n- **`show_overlap`** was already in the design: `true` shows only the part where the two leaves overlap.\n\n**Checks (version 3):**\n| `open_angle` | Overlap |\n|---|---|\n| 180° (as printed) | none |\n| 90° | none |\n| 195° | overlaps at the stop blocks, so it can't open that far |\n\nThe saved defaults are still the flat print pose without the overlap view, so an export is the printable part.\n\n**To get closer to 180°**, I could make only the stop faces tighter, for example 0.2 mm instead of 0.4 mm, which would stop it at about 184°. They never slide while the hinge folds, only touch at the end, but 0.2 mm is more likely to fuse on some printers."
           }
@@ -1246,22 +1207,13 @@
           },
           {
             "prompt": "Make the jar 100 mm tall.",
-            "tools": [
-              "set_parameters",
-              "analyze_design"
-            ],
+            "tools": ["set_parameters", "analyze_design"],
             "steps": 3,
             "reply": "The jar is now 100 mm tall (saved as version 2) and renders with no errors or warnings.\n\n- **What changed:** only the plain body is taller. The 12 mm threaded neck, the walls and the lid are the same as before. With the lid on, the closed jar is now 102.2 mm tall.\n- **Fit:** the lid's thread still lines up with the neck, and I re-ran the overlap check with the lid screwed on: the jar and lid don't collide.\n- **Printer:** it still fits easily on your Bambu A1, which takes parts up to 256 mm tall.\n\nThe layout is the same as before: the jar is centred on the origin and the lid lies top face down next to it at +X."
           },
           {
             "prompt": "Give the lid a knurled grip around its edge.",
-            "tools": [
-              "update_design",
-              "analyze_design",
-              "render_views",
-              "measure_design",
-              "analyze_design"
-            ],
+            "tools": ["update_design", "analyze_design", "render_views", "measure_design", "analyze_design"],
             "steps": 6,
             "reply": "The lid now has a diamond knurl around its edge (saved as version 3) in place of the vertical grooves, and it renders without errors or warnings.\n\n- **Knurl:** diamonds about 3 × 3 mm, cut 0.5 mm into the lid wall, so the lid stays 70 mm across and flush with the jar.\n- **Wall strength:** at the thinnest point, where a diamond sits over the base of the thread, about 1.8 mm of wall remains. The design refuses any knurl depth that would leave less than 1.2 mm.\n- **Fit:** I re-ran the overlap check with the lid screwed on: the jar and lid don't collide. The gap between the threads is still 0.21 mm.\n- **Printing:** the diamond faces are only about 18° off vertical, so the lid still prints top face down with no supports. The layout is the same and still fits your Bambu A1.\n\n**One side effect:** the knurl runs right to the top and bottom edges, so those edges no longer show their small chamfers in the side view. That includes the edge on the bed, which was there to help with a slightly flared first layer (elephant's foot). If that matters, I can leave a smooth chamfered band at each end of the knurl.\n\n**Adjustable:** `knurl_size` sets the diamond size, `knurl_depth` sets how deep it cuts (0.2–0.8 mm), and `knurl = false` gives a plain lid."
           }
@@ -1433,20 +1385,13 @@
           },
           {
             "prompt": "Make the jar 100 mm tall.",
-            "tools": [
-              "set_parameters",
-              "analyze_design"
-            ],
+            "tools": ["set_parameters", "analyze_design"],
             "steps": 3,
             "reply": "The jar is now 100 mm tall (saved as version 2). With the lid on, it stands 102 mm.\n\nOnly the body got taller: the 12 mm threaded neck sits on top of an 88 mm body instead of a 68 mm one. The lid is unchanged and still fits. I re-ran the fit check with the lid screwed on, and the threads still don't overlap; the only contact is the lid resting on the rim. The model has no errors and still fits your A1."
           },
           {
             "prompt": "Give the lid a knurled grip around its edge.",
-            "tools": [
-              "update_design",
-              "measure_design",
-              "analyze_design"
-            ],
+            "tools": ["update_design", "measure_design", "analyze_design"],
             "steps": 4,
             "reply": "The lid now has a knurled diamond grip around its edge instead of the plain ribs (saved as version 3).\n\n- **Pattern:** a crossed diamond knurl cut 0.6 mm into the edge, with each diamond about 3 mm. That gives 73 around the lid and 4 rows up its 13.4 mm height. The 1 mm chamfers at the top and bottom edges leave a clean border.\n- **Strength:** the lid wall is still about 2.2 mm at the deepest points of the knurl, measured with the lid screwed on.\n- **Fit:** unchanged. The thread clearance is still 0.22 mm, the threads don't overlap, and the lid only rests on the rim.\n- **Printing:** the diamond faces lean gently enough to print without supports with the lid top face down.\n\nYou can adjust the grip with two new settings: `knurl_pitch` changes the diamond size (2–6 mm) and `grip_depth` changes how deep it is cut (0.4–1.2 mm). For a coarser grip that is easier to feel, try a 4 mm pitch with 0.8 mm depth."
           }
@@ -1618,21 +1563,13 @@
           },
           {
             "prompt": "Make the jar 100 mm tall.",
-            "tools": [
-              "set_parameters",
-              "analyze_design"
-            ],
+            "tools": ["set_parameters", "analyze_design"],
             "steps": 3,
             "reply": "The jar is now 100 mm tall, including the threaded neck. That's saved as version 2.\n\n- **What changed:** only the body is taller. The neck, thread, shoulder and walls are the same as before, so the same lid still fits.\n- **Fit check:** screwed together, the lid only touches the jar where the rim meets the inside of the lid, now at 100 mm. The threads still don't collide.\n- **Size:** with the lid on, the jar is 102 mm tall. The print layout fits your Bambu A1."
           },
           {
             "prompt": "Give the lid a knurled grip around its edge.",
-            "tools": [
-              "update_design",
-              "analyze_design",
-              "measure_design",
-              "analyze_design"
-            ],
+            "tools": ["update_design", "analyze_design", "measure_design", "analyze_design"],
             "steps": 5,
             "reply": "The lid now has a diamond knurl all the way around its edge instead of the grip grooves. That's saved as version 3.\n\n- **Knurl:** a diamond pattern with 3 mm diamonds, cut 0.6 mm into the edge, so the lid is still 70 mm across. Both edges keep their 0.8 mm chamfers, so the knurl stops cleanly at the top and bottom.\n- **Lid wall:** I measured 2.2–2.4 mm at two places around the lid, between the knurl and the inside thread. The thinnest point, where the deepest knurl meets the outermost part of the thread, works out to about 2.0 mm.\n- **Fit:** screwed together, lid and jar still only touch at the rim, and the threads don't collide. Lid and jar still fit your Bambu A1.\n\nThe knurl prints well on the lid's top face with no supports. You can change the diamond size with `knurl_size` (1.5–6 mm) and the depth with `grip_depth`. A deeper knurl also leaves a thinner wall at its deepest points."
           }
@@ -1774,20 +1711,13 @@
           },
           {
             "prompt": "It must fit a phone with a case, 12 mm thick.",
-            "tools": [
-              "set_parameters",
-              "measure_design",
-              "analyze_design"
-            ],
+            "tools": ["set_parameters", "measure_design", "analyze_design"],
             "steps": 4,
             "reply": "The stand now fits a 12 mm phone in its case. I changed `phone_max_thickness` from 9 to 12 and saved it as version 2.\n\n- **Slot:** it is now 13.0 mm across, measured at right angles to the phone. That leaves 1 mm of room for a 12 mm phone. The lip and backrest are the same as before.\n- **USB-C pocket:** it is still centred in the wider slot, now 6.5 mm from the backrest. A 12 mm phone's port sits about 6 mm from the backrest, and a thin phone without a case can slide forward to line up with the pocket, so both work.\n- **Walls and cable path:** the wall in front of the pocket is now about 9 mm thick. The room under the pocket for the cable to bend is unchanged. All the built-in size checks still pass.\n- **Size:** 75 × 92 × 86 mm. The front reaches about 3 mm further forward than before, and it still fits the A1.\n\nThe model renders as a closed solid. Version 1 (the 9 mm slot) is still saved if you want to go back to it."
           },
           {
             "prompt": "Add shallow recesses on the bottom for rubber feet, 10 mm diameter.",
-            "tools": [
-              "update_design",
-              "measure_design"
-            ],
+            "tools": ["update_design", "measure_design"],
             "steps": 3,
             "reply": "I added four recesses for rubber feet on the underside, one near each corner (version 3). The model still renders as a closed solid, and the measurements below match what I intended.\n\n- **Size:** 10.4 mm across and 1.0 mm deep, measured. That fits a 10 mm foot with 0.2 mm to spare all round.\n- **Position:** each recess is centred 9 mm in from the side and the front or back edge. Their centres are at X ±28.5, Y −37 and Y +37. They stay clear of the USB-C pocket and the cable groove down the middle. The outer wall beside each recess is about 3.5 mm.\n- **Material above them:** 7 mm at the back and about 18 mm at the front.\n- **Printing:** still no supports needed. The 1 mm ceiling of each recess spans about 10 mm, which prints fine as a bridge.\n\nWith a typical foot 2–3 mm thick, it will stick out 1–2 mm below the stand. That raises the cable groove off the desk too, so there's more room for the cable. If your feet are thinner, set `foot_recess_depth` to about half their thickness. You can also change `foot_diameter` and `foot_inset` if you use different feet."
           }
@@ -1909,19 +1839,13 @@
           },
           {
             "prompt": "It must fit a phone with a case, 12 mm thick.",
-            "tools": [
-              "set_parameters",
-              "measure_design"
-            ],
+            "tools": ["set_parameters", "measure_design"],
             "steps": 3,
             "reply": "I widened the slot so a 12 mm thick phone with its case fits. I only changed the `max_phone_thickness` setting from 9 to 12 (saved as version 2). The model renders with no errors or warnings.\n\n**Measured on the new version:**\n- **Slot:** 13 mm wide, measured square to the back rest (12 mm for the phone plus the existing 1 mm clearance).\n- **Plug pocket:** also 13 mm deep front to back, because it continues the slot down through the base. It is still 14 mm wide side to side.\n- **Front lip:** still 6 mm thick.\n- **Size:** 75 × 93.8 × 100.3 mm. The front edge moved about 3.3 mm forward. Width, height, the back rest and the cable channel are unchanged.\n\nA thicker case usually also has a raised rim around the charging port. The 14 mm wide pocket should leave room for the plug grip and that rim. If your plug has an unusually wide grip, I can widen the pocket."
           },
           {
             "prompt": "Add shallow recesses on the bottom for rubber feet, 10 mm diameter.",
-            "tools": [
-              "update_design",
-              "measure_design"
-            ],
+            "tools": ["update_design", "measure_design"],
             "steps": 3,
             "reply": "I added four round recesses on the underside for 10 mm rubber feet, one near each corner (saved as version 3). The model renders with no errors or warnings.\n\n- **Recess size:** 10.5 mm across, so a 10 mm foot drops in with 0.25 mm to spare all round. They are 1 mm deep.\n- **Feet height:** the recesses are deliberately shallow, so most of each foot stands below the base. That way the stand rests on the feet and not on the plastic.\n- **Placement:** the centres are at x = ±26.5 mm, and y ≈ −25 mm (front) and y = 50 mm (back). At their nearest point the recesses are about 2.7 mm from the front and back edges and about 4.2 mm from the sides. They are well clear of the cable pocket and channel in the middle.\n- **Material above:** the back recesses leave 9 mm of base above them, so nothing gets thin.\n- **Printing:** the top of each recess is a short 10.5 mm bridge, so it still needs no supports.\n\nThe bottom view now shows a thin line of light through the plug pocket, because you can see straight up through it into the slot. That's expected and not a gap.\n\n**Settings you can change** (in the Feet group): `foot_diameter`, `foot_clearance`, `foot_recess_depth` and `foot_edge_margin`. Thinner feet, like 1.5 mm domes, would barely stick out below a 1 mm recess. For those, set `foot_recess_depth` to 0.5."
           }
@@ -2065,20 +1989,13 @@
           },
           {
             "prompt": "It must fit a phone with a case, 12 mm thick.",
-            "tools": [
-              "set_parameters",
-              "analyze_design",
-              "measure_design"
-            ],
+            "tools": ["set_parameters", "analyze_design", "measure_design"],
             "steps": 4,
             "reply": "The stand now fits a phone in a case up to **12 mm** thick.\n\n**What changed**\n- The slot is now **13 mm** wide measured square to the phone (12 mm plus 1 mm of clearance). I measured it in the model: 14.3 mm across horizontally, which works out to 13.0 mm square to the phone.\n- The plug pocket grew with the slot to 14 × 13 mm, so the plug still lines up with a port at the middle of a thicker phone.\n- The lip and the front of the stand moved forward by about 3 mm. The rest stays the same: 75 mm wide, 90 mm deep, 89 mm tall, same backrest and base.\n\n**Checks**\n- A model 12 mm phone with a USB-C plug in its port sits in the slot without touching the stand.\n- The cable path is still open all the way from the pocket to the back edge.\n- There is still about 10 mm of solid material in front of the pocket at desk level.\n\n**Two things to know**\n- **Thin phones will lean less:** a phone without a case, around 8 mm, will sit loose in a 13 mm slot. Its foot can slide up to 5 mm forward, so it leans a few degrees less than 65°. If you also use the phone without its case, a clip-in spacer for the backrest would keep the angle the same.\n- **The plug must reach the port:** a case adds thickness at the bottom edge. The plug's moulded part has to fit through the case's opening; that depends on the cable and the case, not on the stand."
           },
           {
             "prompt": "Add shallow recesses on the bottom for rubber feet, 10 mm diameter.",
-            "tools": [
-              "update_design",
-              "measure_design"
-            ],
+            "tools": ["update_design", "measure_design"],
             "steps": 3,
             "reply": "I added four shallow round recesses to the underside, one near each corner, for 10 mm stick-on rubber feet.\n\n- **Size:** each recess is 10.5 mm across, leaving 0.25 mm of room around a 10 mm foot, and 1 mm deep. Most adhesive bumpers are 2.5–3 mm tall, so a little under 2 mm of each foot still sticks out below the stand.\n- **Position:** the centres are 9 mm in from the side edges and from the front and back edges.\n- **Measured in the model:**\n  - Each recess is 10.5 mm wide and 1 mm deep.\n  - The back recesses leave 7 mm of base material above them.\n  - The front recesses are clear of the plug pocket, with 16 mm of material in between.\n  - The cable groove runs between the feet and is unchanged.\n- **Printing:** the recesses are open to the bed, so the design still needs no supports.\n\nIf your feet are shorter, lower `foot_recess_depth` so they still stick out enough to grip the desk. If they are a different diameter, change `foot_diameter`."
           }
@@ -2249,19 +2166,13 @@
           },
           {
             "prompt": "Add ventilation slots to the lid above the CPU.",
-            "tools": [
-              "set_parameters"
-            ],
+            "tools": ["set_parameters"],
             "steps": 2,
             "reply": "The lid was already printing with vent slots from the first version, so instead of adding new ones I moved the existing field so it sits over the processor (now version 2).\n\n- **Slots:** 9 slots, each 2 mm wide and 32 mm long, spaced 5 mm apart. Together they cover about 42 × 32 mm.\n- **Position:** the field is now centred 29 mm from the microSD edge and 32 mm from the port edge. That's my estimate of where the BCM2711 chip sits; I didn't take it from a drawing. The slots also reach over the RAM chip next to it.\n- **Check:** the design renders with no errors, and the built-in check that the slots stay clear of the lid's snap lip passes.\n\nIn the print preview the slots appear toward the left of the lid and mirrored front to back. That's because the lid prints upside down; on the closed case they're over the chip. If you measure the chip on your board, you can fine-tune the position with `vent_centre_x` and `vent_centre_y`.\n\nIf you want more cooling, I could add a matching set of slots in the floor so air can flow through, or a cut-out for a 30 mm fan in the lid."
           },
           {
             "prompt": "Make the walls 2.5 mm thick.",
-            "tools": [
-              "set_parameters",
-              "analyze_design",
-              "measure_design"
-            ],
+            "tools": ["set_parameters", "analyze_design", "measure_design"],
             "steps": 4,
             "reply": "The walls are now 2.5 mm thick (version 3). I measured the new model and everything still fits.\n\n- **Outside size:** the inside stays the same, so the board, standoffs, ports and lid fit don't change. The case grows by 1 mm in length and width, to 91 × 63 mm. It's still 30 mm tall with the lid on.\n- **Front port panel:** I deepened the recess around USB‑C, HDMI and audio from 0.8 to 1.3 mm, so the wall there stays 1.2 mm thick. Otherwise the cable plugs would reach 0.5 mm less far into their sockets. Set `port_panel_depth` back to 0.8 if you'd rather keep the front wall thicker.\n- **Snap fit:** the lid bead still sits in the groove with 0.3 mm to spare. The wall behind the groove is now 1.9 mm instead of 1.4 mm, so the lid will snap a little more firmly.\n- **Measured:** the long and short walls are 2.5 mm, and the lid tabs over the USB/Ethernet slots still have 0.2 mm clearance at the sides.\n- **Overlap check:** the model of the Pi still doesn't overlap the case anywhere; it only touches the tops of the standoffs.\n- **Inside corners:** the outer corner radius stayed at 3 mm, so the inside corners are now nearly sharp (0.5 mm radius). Raise `corner_radius` to 3.5 if you want the inside corners to stay rounded at 1 mm."
           }
@@ -2434,20 +2345,13 @@
           },
           {
             "prompt": "Add ventilation slots to the lid above the CPU.",
-            "tools": [
-              "render_views"
-            ],
+            "tools": ["render_views"],
             "steps": 2,
             "reply": "The lid already has ventilation slots above the CPU. I included them in the first version, so I haven't changed the design. This top view of the closed case confirms they cut all the way through the lid.\n\n**What's there now:**\n- **Slots:** seven, each 2 mm wide and 30 mm long, spaced 4 mm apart and rounded at the ends.\n- **Position:** the group is centred at board position (30, 30), measured from the corner nearest the USB-C port. The Pi 4's processor (BCM2711) sits at about (29, 32), so it's under the middle of the slots. The slots cover about 26 × 30 mm, roughly x 17–43 and y 15–45 on the board, which is larger than the processor and also reaches the RAM chip next to it.\n- **Printing:** the lid prints on its top, so the slots are holes in the first layers and need no supports.\n\n**What you can change:**\n- **Bigger opening:** a higher `vent_count` or `vent_length`, for example 9 slots × 40 mm to cover more of the board.\n- **Air flow through:** I can add a matching set of slots in the floor of the base, so warm air rises out through the lid.\n- **Fan:** I can replace the slots with a 30 mm or 40 mm fan opening and M3 screw holes, which suits a Pi 4 under constant heavy load.\n\nTell me if you want one of these, or the slots moved or resized."
           },
           {
             "prompt": "Make the walls 2.5 mm thick.",
-            "tools": [
-              "set_parameters",
-              "analyze_design",
-              "measure_design",
-              "analyze_design"
-            ],
+            "tools": ["set_parameters", "analyze_design", "measure_design", "analyze_design"],
             "steps": 5,
             "reply": "The side walls are now 2.5 mm thick instead of 2 mm (version 3). Base and lid still fit together without overlapping.\n\n**What changed:**\n- **Outside size:** the case is 1 mm larger in each direction, now 94 × 65 × 27 mm. The inside, the board position, the standoffs and the snap fit stay the same.\n- **Measured walls:**\n  - The base wall is 2.5 mm. At the snap groove 1.9 mm is left, up from 1.4 mm before.\n  - The lid wall is 2.7 mm. It is 0.2 mm thicker than the base wall because it carries the lid's 0.2 mm clearance, as before.\n  - The lip and its 0.2 mm clearance are unchanged.\n- **Port openings:** they adjust automatically and still cut through the thicker walls. The cables now have to reach 0.5 mm further to plug in, which standard plugs manage without trouble.\n- **Print layout:** it is 194 × 65 mm, with the lid centred at x = 100. It still fits your Bambu Lab A1.\n\nThe floor and the lid top are still 2 mm thick. Tell me if you want those at 2.5 mm too."
           }
@@ -2620,19 +2524,13 @@
           },
           {
             "prompt": "Add ventilation slots to the lid above the CPU.",
-            "tools": [
-              "update_design",
-              "render_views"
-            ],
+            "tools": ["update_design", "render_views"],
             "steps": 3,
             "reply": "The ventilation slots in the lid now sit above the CPU. Looking down through them with the lid in place, they line up with where I placed the CPU in the board mock-up.\n\nThe lid already had a set of slots in its centre, which only partly covered the CPU. I moved that set rather than adding a second one beside it:\n\n- **Position:** the slots are centred on the BCM2711 CPU. I assumed it sits 29 mm from the left board edge and 32 mm from the front edge, the side with the USB-C and HDMI ports. That figure is from my memory of the Pi 4 layout and I haven't checked it against the official drawing, so measure your board before printing. If it's off, change `cpu_x` and `cpu_y`; the slots move with them.\n- **Size:** 7 slots, 2 mm wide and 26 mm long, spaced 4 mm apart. They cover an area of about 26 × 26 mm around the 15 mm CPU chip, with 2 mm of lid between the slots.\n- **Printing:** nothing changes. The lid still prints top-down without supports.\n\n`vent_count`, `vent_length` and `vent_pitch` set how many slots there are and how big. `vents = false` removes them.\n\nIf you'd rather have extra vents over the rest of the board as well, I can add a second set of slots, or a mount for a 30 mm fan above the CPU."
           },
           {
             "prompt": "Make the walls 2.5 mm thick.",
-            "tools": [
-              "set_parameters",
-              "analyze_design"
-            ],
+            "tools": ["set_parameters", "analyze_design"],
             "steps": 3,
             "reply": "The walls are now 2.5 mm thick instead of 2 mm.\n\n- **Size:** the base is now 91 × 63 × 25 mm on the outside, 1 mm more in each direction. The space inside for the board is unchanged, and the lid outline, lip and tongues grew to match.\n- **Fit:** in the closed position the lid still only rests on the rim, with no collision anywhere. The material behind the snap groove went from 1.4 to 1.9 mm, so the base is stiffer around the snap.\n- **Port openings:** they all still cut through, and the tongues fill the full thickness of the right-hand wall.\n- **Print layout:** the lid still lies 6 mm from the base, now centred at x = 97.\n\nThere's one side effect to check on the first print. The USB and Ethernet sockets now end about 0.9 mm inside the outer face of the right wall instead of roughly flush. Their cut-outs are only 0.5 mm bigger than the sockets on each side. If the moulded end of a USB or network cable is wider than that, it will stop at the wall and the plug will go in about 1 mm less deep. That's normally still a good connection. If a plug feels loose, I can make the openings on that side wider."
           }
@@ -2806,13 +2704,7 @@
           },
           {
             "prompt": "Add a carrier on top that connects the three planets with pins, so it turns as the output.",
-            "tools": [
-              "get_design",
-              "update_design",
-              "analyze_design",
-              "render_views",
-              "measure_design"
-            ],
+            "tools": ["get_design", "update_design", "analyze_design", "render_views", "measure_design"],
             "steps": 6,
             "reply": "I added a planet carrier with three snap-in pins. It's the output and turns 4:1 slower than the sun when the ring is held.\n\n**It's a separate piece, not printed in place.** Printed on top of the gears, the carrier's flat underside would bridge over the moving sun and planets with only a 0.3–0.5 mm gap. A bridge sags about that much, so it would likely fuse to them. Instead:\n- The gear set is still printed in place as one piece.\n- The carrier prints next to it on the same plate, upside down: plate on the bed, pins pointing up, no supports.\n- After printing, you push the carrier onto the gear set.\n\n**How the carrier works**\n- **Plate:** a rounded triangle 5 mm thick, with a hex hole for the output shaft (the same 5.3 mm fit as the sun). It sits on top of the gears, with its top 15.5 mm above the bottom of the set.\n- **Pins:** 5 mm across, running in 5.5 mm through-bores in the planets, so there's 0.25 mm of clearance per side. Each pin is split by a 1.2 mm slot and has a 0.5 mm bead with 45° slopes. The bead clicks into a matching groove inside the planet bore, which holds the carrier on, and a firm pull takes it off again.\n- **Spacer rings:** 8 mm across and 0.5 mm tall, around each pin. The plate rests on the planets only through these, so it stays clear of the sun and ring and doesn't rub on them.\n\n**Checks with the carrier snapped on**\n- **Collisions:** nothing overlaps. The only contact is the spacer rings resting on the planet tops, as intended.\n- **Pin fit:** the measured gap is 0.25 mm around each pin and 0.35 mm around the bead, sideways, in its groove.\n- **Planet walls:** about 3.3 mm of material is left between the groove and the planet's tooth roots.\n- **Gap above the sun:** at least 1.4 mm under the carrier plate.\n\n**Printing:** the `part` setting gives \"all\" (both side by side, the default), \"gears\" or \"carrier\", so you can print either one again on its own. Setting `show` to \"assembled\" displays the carrier in place on the gears.\n\nThe split pins are the weakest point, with two halves 1.9 mm thick. Print the carrier with at least 3 perimeters, and push it on straight rather than tilted. If the snap is too tight, lower `pin_bead_depth` to 0.4."
           }
@@ -2973,12 +2865,7 @@
           },
           {
             "prompt": "Add a carrier on top that connects the three planets with pins, so it turns as the output.",
-            "tools": [
-              "update_design",
-              "analyze_design",
-              "measure_design",
-              "render_views"
-            ],
+            "tools": ["update_design", "analyze_design", "measure_design", "render_views"],
             "steps": 5,
             "reply": "I've added the carrier on top. It doesn't collide with any gear, and the gaps around it measure as planned. The model is now 60 × 60 × 13.4 mm and still prints as one piece.\n\n**How it works**\n- **Plate:** a rounded triangle, 3 mm thick, 0.4 mm above the tops of the gears. The top edge has a 0.6 mm chamfer.\n- **Pins:** three 5 mm pins hang from the plate, go down through bores in the planets and stand on the bed. The planets turn on the pins, and the carrier is the output, at 4 : 1 slower than the sun when the ring is held.\n- **Held in place:** each pin has a 1 mm cone-shaped head at its foot. It sits in a matching 45° countersink at the bottom of the planet bore, so the carrier can't be pulled off upward. The herringbone teeth keep holding the planets in the ring.\n- **Output:** a 5 mm hex hole in the middle of the carrier, the same size as the sun's, chamfered at the top.\n\n**Measured**\n- Pin to planet bore: 0.3 mm all round.\n- Pin head to countersink: 0.42 mm sideways, which is 0.3 mm straight across the 45° faces.\n- Gear tops to carrier underside: 0.4 mm, over both the planets and the sun.\n- Tooth gaps and the ring wall (2.7 mm) are unchanged.\n\n**One printing risk:** the first layer of the carrier is printed in the air between the pins, 0.4 mm above the gears. Your slicer handles this as a bridge; nothing holds it up from below. That layer may sag and lightly stick to the gear tops. A firm twist of the carrier against the ring usually breaks it free. If it fuses too much, set `carrier_gap` to 0.6 mm; the carrier then wobbles a little more up and down.\n\n**Using it:** the sun's hex hole and the carrier's hex hole line up. One straight shaft through both would lock the gearbox, so the input shaft from below and the output shaft from above each need to stop inside their own part.\n\nPossible next steps:\n1. Mounting ears or screw holes on the ring so it can be held still.\n2. A solid bottom in the carrier's hex hole so a shaft can't reach the sun.\n3. A file export (3MF or STL)."
           }
