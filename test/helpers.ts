@@ -52,7 +52,10 @@ export async function testEnv(overrides: Record<string, string> = {}): Promise<T
 type Block = { type: string; text?: string; data?: string; mimeType?: string };
 
 /** A GUI side that starts nothing and changes no settings; it records what it was asked to do. */
-export function fakeGui(platform: NodeJS.Platform = "linux") {
+export function fakeGui(
+  platform: NodeJS.Platform = "linux",
+  run: GuiSystem["run"] = async () => ({ code: 1, stdout: "" }),
+) {
   const spawned: string[][] = [];
   const files = new Map<string, string>();
   const alive = new Set<number>();
@@ -60,7 +63,7 @@ export function fakeGui(platform: NodeJS.Platform = "linux") {
   const system: GuiSystem = {
     platform,
     home: "/home/test",
-    run: async () => ({ code: 1, stdout: "" }),
+    run,
     spawnDetached: async (command, args) => {
       spawned.push([command, ...args]);
       alive.add(++next);

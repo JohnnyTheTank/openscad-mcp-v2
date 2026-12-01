@@ -1,5 +1,14 @@
 # Changelog — openscad-mcp-v2
 
+## Unreleased
+
+### Existing files
+
+- `link_file` makes an existing `.scad` file outside the workspace a design that is edited where it is: `update_design`, `set_parameters` and `restore_version` write into the file, versions, images and exports stay in the workspace, and version 1 keeps the file as it was found. OpenSCAD runs in the file's folder, so relative `include`/`use` keep working.
+- `find_scad_files` lists the files OpenSCAD opened last (the first one is usually the file open right now), read from OpenSCAD's own settings on macOS and Linux, or the `.scad` files in a folder.
+- When the linked file is the one open in a running OpenSCAD, `open_in_openscad` brings that window forward instead of opening a second one.
+- An existing file keeps its permissions when the server writes it.
+
 ## 1.0.0 — 2026-12-01
 
 First release, on npm as `openscad-mcp-v2` and in the MCP Registry as `io.github.JohnnyTheTank/openscad-mcp-v2`. A local stdio server: the MCP client writes the OpenSCAD code, the server stores, validates, renders, versions and exports it. It calls no language model.

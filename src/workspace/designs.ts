@@ -7,21 +7,25 @@
  *   <workspace>/<slug>/renders/         latest PNGs
  *   <workspace>/<slug>/exports/         exported 3MF/STL files
  *
+ * A linked design (link_file) is an existing .scad file outside the workspace that is edited where
+ * it is: design.json names it in `file`, and the folder holds everything else as above. The server
+ * writes outside the workspace only into such a file, and only after link_file named it.
+ *
  * Every saved state is a version. Restoring copies an old version into a new one, so nothing is
  * ever overwritten. Changes made outside the server (typing in OpenSCAD's editor) are picked up
  * as a version of their own before the next write.
  */
 import { createHash } from "node:crypto";
-import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { Config } from "../config.js";
+import { type Config, expandHome } from "../config.js";
 import { UserError } from "../errors.js";
 import { type CodeChanges, describeChanges } from "./changes.js";
-import { type DesignPaths, designPaths, versionLabel } from "./paths.js";
+import { type DesignPaths, designPaths, designSlug, isInside, versionLabel } from "./paths.js";
 
 export const MAX_CODE_BYTES = 1024 * 1024;
 
-export type VersionSource = "create" | "update" | "restore" | "external-edit" | "set-parameters";
+export type VersionSource = "create" | "link" | "update" | "restore" | "external-edit" | "set-parameters";
 
 export interface VersionMeta {
   version: number;
@@ -44,6 +48,8 @@ export interface DesignMeta {
   updated_at: string;
   /** Number of the latest version. */
   version: number;
+  /** Linked design: absolute path of the .scad file outside the workspace that is edited in place. */
+  file?: string;
 }
 
 export interface Design {
@@ -64,11 +70,24 @@ async function readJson<T>(file: string): Promise<T | undefined> {
   }
 }
 
-/** Write to a temporary file in the same folder, then rename: readers never see half a file. */
+/**
+ * Write to a temporary file in the same folder, then rename: readers never see half a file, and
+ * OpenSCAD's automatic reload picks the new file up. An existing file keeps its permissions.
+ */
 export async function writeAtomic(file: string, content: string): Promise<void> {
   const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.tmp`);
-  await writeFile(tmp, content, "utf8");
-  await rename(tmp, file);
+  const mode = await stat(file).then(
+    (s) => s.mode & 0o7777,
+    () => undefined,
+  );
+  try {
+    await writeFile(tmp, content, "utf8");
+    if (mode !== undefined) await chmod(tmp, mode);
+    await rename(tmp, file);
+  } catch (e) {
+    await rm(tmp, { force: true });
+    throw e;
+  }
 }
 
 const locks = new Map<string, Promise<unknown>>();
@@ -93,24 +112,48 @@ function checkCode(code: string): void {
   if (code.includes("\u0000")) throw new UserError("The code contains NUL characters.");
 }
 
+/** The linked file named in design.json, when it is a usable one (the file can be edited by hand). */
+function linkedFile(meta: DesignMeta | undefined): string | undefined {
+  const file = meta?.file;
+  return typeof file === "string" && path.isAbsolute(file) && /\.scad$/i.test(file) ? file : undefined;
+}
+
+/** A design's paths, with `scad` pointing at the linked file for a linked design. */
+export async function resolvePaths(config: Pick<Config, "workspace">, name: string): Promise<DesignPaths> {
+  const paths = designPaths(config, name);
+  const file = linkedFile(await readJson<DesignMeta>(paths.meta));
+  return file ? { ...paths, scad: file, linked: true } : paths;
+}
+
+const isFile = (file: string) =>
+  stat(file).then(
+    (s) => s.isFile(),
+    () => false,
+  );
+
+/** Names of all designs: folders with their own .scad file, and linked designs (also when their file is gone). */
 export async function listDesignNames(config: Pick<Config, "workspace">): Promise<string[]> {
   const entries = await readdir(config.workspace, { withFileTypes: true }).catch(() => []);
   const names: string[] = [];
   for (const e of entries) {
     if (!e.isDirectory() || e.name.startsWith(".")) continue;
-    const scad = path.join(config.workspace, e.name, `${e.name}.scad`);
+    const dir = path.join(config.workspace, e.name);
     if (
-      await stat(scad).then(
-        (s) => s.isFile(),
-        () => false,
-      )
+      (await isFile(path.join(dir, `${e.name}.scad`))) ||
+      linkedFile(await readJson<DesignMeta>(path.join(dir, "design.json")))
     )
       names.push(e.name);
   }
   return names.sort();
 }
 
-async function notFound(config: Pick<Config, "workspace">, slug: string): Promise<UserError> {
+async function notFound(config: Pick<Config, "workspace">, paths: DesignPaths): Promise<UserError> {
+  const { slug } = paths;
+  if (paths.linked) {
+    return new UserError(
+      `The file of design "${slug}" is gone: ${paths.scad}. If it was moved or renamed, link_file with name "${slug}" and the new path connects the design again; its versions are kept.`,
+    );
+  }
   const names = await listDesignNames(config);
   return new UserError(
     names.length
@@ -195,9 +238,9 @@ async function load(
   config: Pick<Config, "workspace">,
   name: string,
 ): Promise<Design & { external?: VersionMeta }> {
-  const paths = designPaths(config, name);
+  const paths = await resolvePaths(config, name);
   const code = await readFile(paths.scad, "utf8").catch(() => undefined);
-  if (code === undefined) throw await notFound(config, paths.slug);
+  if (code === undefined) throw await notFound(config, paths);
   let meta = await readJson<DesignMeta>(paths.meta);
   const versions = await listVersions(paths);
   const latest = versions[versions.length - 1];
@@ -240,9 +283,9 @@ export function readDesign(
  * design, and that tool's result then reports it.
  */
 export async function readDesignCode(config: Pick<Config, "workspace">, name: string): Promise<string> {
-  const paths = designPaths(config, name);
+  const paths = await resolvePaths(config, name);
   const code = await readFile(paths.scad, "utf8").catch(() => undefined);
-  if (code === undefined) throw await notFound(config, paths.slug);
+  if (code === undefined) throw await notFound(config, paths);
   return code;
 }
 
@@ -261,10 +304,11 @@ export function createDesign(
   return locked(paths.dir, async () => {
     checkCode(input.code);
     if (
-      await stat(paths.scad).then(
+      (await stat(paths.scad).then(
         () => true,
         () => false,
-      )
+      )) ||
+      (await resolvePaths(config, input.name)).linked
     ) {
       throw new UserError(
         `A design named "${paths.slug}" already exists. Change it with update_design, or pick another name.`,
@@ -371,24 +415,30 @@ export interface DesignSummary {
   updated_at: string;
   created_at: string;
   path: string;
+  /** The file lies outside the workspace and is edited where it is. */
+  linked?: true;
+  /** A linked design whose file is gone. */
+  missing?: true;
 }
 
 /** All designs, most recently changed first. Reads metadata only, so nothing is snapshotted here. */
 export async function listDesigns(config: Pick<Config, "workspace">): Promise<DesignSummary[]> {
   const out: DesignSummary[] = [];
   for (const slug of await listDesignNames(config)) {
-    const paths = designPaths(config, slug);
+    const paths = await resolvePaths(config, slug);
     const meta = await readJson<DesignMeta>(paths.meta);
     const s = await stat(paths.scad).catch(() => undefined);
-    if (!s) continue;
+    if (!s && !paths.linked) continue;
     out.push({
       name: slug,
       ...(meta?.description ? { description: meta.description } : {}),
       version: meta?.version ?? 0,
       // The file's own time wins: it also reflects edits made in OpenSCAD's editor.
-      updated_at: s.mtime.toISOString(),
-      created_at: meta?.created_at ?? s.birthtime.toISOString(),
+      updated_at: s?.mtime.toISOString() ?? meta?.updated_at ?? "",
+      created_at: meta?.created_at ?? s?.birthtime.toISOString() ?? "",
       path: paths.scad,
+      ...(paths.linked ? { linked: true as const } : {}),
+      ...(paths.linked && !s ? { missing: true as const } : {}),
     });
   }
   return out.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
@@ -396,4 +446,113 @@ export async function listDesigns(config: Pick<Config, "workspace">): Promise<De
 
 export async function ensureWorkspace(config: Pick<Config, "workspace">): Promise<void> {
   await mkdir(config.workspace, { recursive: true });
+}
+
+export interface LinkResult extends SaveResult {
+  /** "linked": a new design; "already_linked": the file was linked before; "relinked": a linked design whose file was gone now points to this file. */
+  status: "linked" | "already_linked" | "relinked";
+}
+
+/** The real path of an existing .scad file given by the client; refuses everything else. */
+export async function resolveScadFile(input: string): Promise<string> {
+  const given = expandHome(input.trim());
+  if (!path.isAbsolute(given)) {
+    throw new UserError(
+      `"${input}" is not an absolute path. Pass the full path of the .scad file, e.g. "/Users/me/parts/knob.scad".`,
+    );
+  }
+  const real = await realpath(given).catch(() => undefined);
+  if (!real)
+    throw new UserError(`There is no file at ${given}. find_scad_files lists .scad files in a folder.`);
+  const s = await stat(real);
+  if (!s.isFile())
+    throw new UserError(`${given} is not a file. find_scad_files lists the .scad files in a folder.`);
+  if (path.extname(real).toLowerCase() !== ".scad") {
+    throw new UserError(`${given} is not an OpenSCAD file. Only .scad files can be linked.`);
+  }
+  if (s.size > MAX_CODE_BYTES) throw new UserError(`${given} is larger than 1 MB.`);
+  return real;
+}
+
+/** The workspace's real path (the workspace may itself be reached through a symlink, like /tmp on macOS). */
+const realWorkspace = (config: Pick<Config, "workspace">) =>
+  realpath(config.workspace).catch(() => path.resolve(config.workspace));
+
+/**
+ * Makes an existing .scad file outside the workspace a design that is edited where it is. Version 1
+ * keeps the file as it was found. Linking a file again returns its design; linking a design whose
+ * file is gone to a new path connects it again.
+ */
+export async function linkDesign(
+  config: Pick<Config, "workspace">,
+  input: { path: string; name?: string; description?: string },
+): Promise<LinkResult> {
+  const file = await resolveScadFile(input.path);
+  const workspace = await realWorkspace(config);
+  if (isInside(workspace, file)) {
+    const first = path.relative(workspace, file).split(path.sep)[0];
+    throw new UserError(
+      `${file} lies in the design workspace${first ? ` (design "${first}")` : ""}. Workspace designs are used by their name; link_file is for files outside it.`,
+    );
+  }
+  for (const d of await listDesigns(config)) {
+    if (d.linked && d.path === file) {
+      const design = await readDesign(config, d.name);
+      const versions = await listVersions(design.paths);
+      return { ...design, saved: versions[versions.length - 1]!, status: "already_linked" };
+    }
+  }
+  const slug = designSlug(input.name?.trim() || path.basename(file, path.extname(file)));
+  const paths = designPaths(config, slug);
+  return locked(paths.dir, async () => {
+    const existing = await readJson<DesignMeta>(paths.meta);
+    const linked = linkedFile(existing);
+    const hasOwnFile = await isFile(paths.scad);
+    if (hasOwnFile || (existing && !linked)) {
+      throw new UserError(
+        `A design named "${slug}" already exists in the workspace. Pass another \`name\` for the linked file.`,
+      );
+    }
+    const code = await readFile(file, "utf8");
+    checkCode(code);
+    if (existing && linked) {
+      if (await isFile(linked)) {
+        throw new UserError(
+          `The name "${slug}" is taken by a design linked to ${linked}. Pass another \`name\`.`,
+        );
+      }
+      // The design's file is gone: connect the design to the new file.
+      const versions = await listVersions(paths);
+      const latest = versions[versions.length - 1];
+      const meta: DesignMeta = {
+        ...existing,
+        ...(input.description ? { description: input.description } : {}),
+        file,
+        version: Math.max(existing.version, latest?.version ?? 0),
+      };
+      let saved = latest;
+      if (!latest || latest.sha256 !== sha256(code)) {
+        saved = await writeVersion(paths, meta.version + 1, code, {
+          source: "link",
+          note: `Linked again from ${file}`,
+        });
+        meta.version = saved.version;
+        meta.updated_at = saved.created_at;
+      }
+      await writeMeta(paths, meta);
+      return { paths: { ...paths, scad: file, linked: true }, meta, code, saved: saved!, status: "relinked" };
+    }
+    await mkdir(paths.dir, { recursive: true });
+    const saved = await writeVersion(paths, 1, code, { source: "link", note: `Linked from ${file}` });
+    const meta: DesignMeta = {
+      name: slug,
+      ...(input.description ? { description: input.description } : {}),
+      created_at: saved.created_at,
+      updated_at: saved.created_at,
+      version: 1,
+      file,
+    };
+    await writeMeta(paths, meta);
+    return { paths: { ...paths, scad: file, linked: true }, meta, code, saved, status: "linked" };
+  });
 }

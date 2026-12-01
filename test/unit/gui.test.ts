@@ -3,8 +3,13 @@ import {
   type GuiSystem,
   iniAutoReload,
   iniEnableAutoReload,
+  iniRecentFiles,
+  markOpened,
   openInGui,
+  plistRecentFiles,
+  qtIniList,
   readAutoReload,
+  readRecentFiles,
 } from "../../src/openscad/gui.js";
 
 const APP = "/Applications/OpenSCAD.app";
@@ -17,7 +22,7 @@ const FILE = "/ws/part/part.scad";
 const STATE = "/ws/.openscad-mcp/gui.json";
 
 /** A scripted macOS: OpenSCAD starts when `open` is called, and settings live in a map. */
-function fakeMac(init: { running?: boolean; autoReload?: boolean } = {}) {
+function fakeMac(init: { running?: boolean; autoReload?: boolean; recent?: string[] } = {}) {
   const calls: string[][] = [];
   const files = new Map<string, string>();
   let running = init.running ?? false;
@@ -32,6 +37,15 @@ function fakeMac(init: { running?: boolean; autoReload?: boolean } = {}) {
         return autoReload === undefined
           ? { code: 1, stdout: "" }
           : { code: 0, stdout: autoReload ? "1\n" : "0\n" };
+      }
+      if (command === "defaults" && args[0] === "export") {
+        const list = (init.recent ?? []).map((f) => `\t\t<string>${f.replace(/&/g, "&amp;")}</string>`);
+        return {
+          code: 0,
+          stdout: plist(
+            list.length ? `\t<key>recentFileList</key>\n\t<array>\n${list.join("\n")}\n\t</array>\n` : "",
+          ),
+        };
       }
       if (command === "defaults" && args[0] === "write") {
         autoReload = true;
@@ -59,6 +73,10 @@ function fakeMac(init: { running?: boolean; autoReload?: boolean } = {}) {
     },
   };
 }
+
+/** The shape of `defaults export org.openscad.OpenSCAD -`, checked with OpenSCAD 2026.10.11. */
+const plist = (body: string) =>
+  `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<dict>\n\t<key>design.autoReload</key>\n\t<true/>\n${body}\t<key>view.showAxes</key>\n\t<true/>\n</dict>\n</plist>\n`;
 
 const open = (sys: GuiSystem, extra: Partial<Parameters<typeof openInGui>[0]> = {}) =>
   openInGui({ location, file: FILE, stateFile: STATE, managePrefs: true, system: sys, ...extra });
@@ -237,5 +255,46 @@ describe("OpenSCAD.conf", () => {
       "[design]\nautoReload=true\nother=1\n[view]\nx=1",
     );
     expect(iniEnableAutoReload("[view]\nx=1\n")).toBe("[view]\nx=1\n\n[design]\nautoReload=true\n");
+  });
+});
+
+describe("OpenSCAD's recent files", () => {
+  it("reads them from the exported macOS preferences, newest first", async () => {
+    const mac = fakeMac({ recent: ["/Users/me/Möbel/Griff & Knauf.scad", "/Users/me/b.scad"] });
+    expect(await readRecentFiles(mac.sys)).toEqual([
+      "/Users/me/Möbel/Griff & Knauf.scad",
+      "/Users/me/b.scad",
+    ]);
+    expect(mac.calls).toContainEqual(["defaults", "export", "org.openscad.OpenSCAD", "-"]);
+    expect(await readRecentFiles(fakeMac().sys)).toEqual([]);
+    expect(
+      plistRecentFiles("<key>recentFileList</key><array><string>/a&#228;.scad</string></array>"),
+    ).toEqual(["/aä.scad"]);
+  });
+
+  it("reads Qt's list format from OpenSCAD.conf", () => {
+    expect(qtIniList("/a.scad, /b.scad")).toEqual(["/a.scad", "/b.scad"]);
+    expect(qtIniList('"/x/a, b.scad", /c.scad')).toEqual(["/x/a, b.scad", "/c.scad"]);
+    // Qt escapes a hex digit that follows an escape, so the value stays unambiguous.
+    expect(qtIniList("/home/me/M\\xf6\\x62\\x65l.scad")).toEqual(["/home/me/Möbel.scad"]);
+    expect(qtIniList("@Invalid()")).toEqual([]);
+    expect(qtIniList("/only.scad")).toEqual(["/only.scad"]);
+    const conf =
+      "[General]\nrecentFileList=/a.scad, /b.scad\n\n[design]\nautoReload=true\nrecentFileList=/nope.scad\n";
+    expect(iniRecentFiles(conf)).toEqual(["/a.scad", "/b.scad"]);
+    expect(iniRecentFiles("[design]\nautoReload=true\n")).toEqual([]);
+  });
+
+  it("has no list on Windows", async () => {
+    const sys: GuiSystem = { ...fakeMac().sys, platform: "win32" };
+    expect(await readRecentFiles(sys)).toBeUndefined();
+  });
+
+  it("a file the user opened is brought forward instead of opened a second time", async () => {
+    const mac = fakeMac({ running: true, autoReload: true });
+    await markOpened(mac.sys, STATE, FILE, 4242);
+    const r = await open(mac.sys);
+    expect(r.status).toBe("already_open");
+    expect(mac.opens()).toEqual([["-a", APP]]);
   });
 });
