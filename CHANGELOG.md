@@ -1,5 +1,11 @@
 # Changelog — openscad-mcp-v2
 
+## Unreleased
+
+### Development
+
+- Benchmark (`npm run bench`): six complex parts with follow-up requests, solved by Claude through the server's tools (Claude Code headless via `claude -p`, or the Claude API), graded by a full render (size, closed solid, bed contact, parameters, render time, point probes, `set_parameters` use) and optionally rated from rendered views. Results can be compared against a baseline.
+
 ## 1.0.0 — 2026-12-01
 
 First release, on npm as `openscad-mcp-v2` and in the MCP Registry as `io.github.JohnnyTheTank/openscad-mcp-v2`. A local stdio server: the MCP client writes the OpenSCAD code, the server stores, validates, renders, versions and exports it. It calls no language model.

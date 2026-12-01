@@ -6,6 +6,7 @@ Local MCP server for OpenSCAD on `@modelcontextprotocol/server` v2, Zod 4 (`impo
 - `npm test` — unit tests plus integration tests through a real MCP client; OpenSCAD is replaced by `test/helpers/fake-openscad.mjs`. `test/integration/smoke.test.ts` runs against the installed OpenSCAD and is skipped without one.
 - `npm run typecheck`, `npm run lint`, `npm run format`, `npm run build`
 - `npx tsx scripts/call.ts <tool> '<json>' [--images <dir>]` — call one tool in-process with the real OpenSCAD (`--list` shows the tools).
+- `npm run bench -- [--tasks a,b] [--runs 3] [--judge] [--compare bench/baselines/<file>.json]` — Claude solves `bench/tasks.ts` through the server, by default via `claude -p` on the user's subscription (`--driver api` needs `ANTHROPIC_API_KEY`); runs take long and use quota, ask before running them. Changes to INSTRUCTIONS, guidelines or tool descriptions are measured against a baseline; keep a change only if it helps or fixes something. The benchmark is dev tooling: the server itself still calls no language model, `@anthropic-ai/sdk` stays a devDependency.
 
 ## Rules
 - SDK v2 APIs only: `registerTool/registerResource/registerPrompt`, `serveStdio`. Tools without arguments declare `inputSchema: z.object({})`.
