@@ -2,9 +2,16 @@
 
 ## Unreleased
 
+### Existing files
+
+- `link_file` makes an existing `.scad` file outside the workspace a design that is edited where it is: `update_design`, `set_parameters` and `restore_version` write into the file, versions, images and exports stay in the workspace, and version 1 keeps the file as it was found. OpenSCAD runs in the file's folder, so relative `include`/`use` keep working.
+- `find_scad_files` lists the files OpenSCAD opened last (the first one is usually the file open right now), read from OpenSCAD's own settings on macOS and Linux, or the `.scad` files in a folder.
+- When the linked file is the one open in a running OpenSCAD, `open_in_openscad` brings that window forward instead of opening a second one.
+- An existing file keeps its permissions when the server writes it.
+
 ### Added
 
-- `views` on `create_design`, `update_design`, `set_parameters` and `restore_version`: the attached image shows the sides asked for (e.g. `["iso", "bottom"]` for features on the underside) instead of always the isometric view.
+- `views` on `create_design`, `update_design`, `set_parameters`, `restore_version` and `link_file`: the attached image shows the sides asked for (e.g. `["iso", "bottom"]` for features on the underside) instead of always the isometric view.
 - `render_views` with `section: {axis, at}` cuts the model open at a plane (through a full render to a mesh, so parameter overrides still apply); the cut faces are orange, a plane that misses the model is reported with the model's extent.
 - `analyze_design` with parameter overrides calls a result without thickness "Touching only": two parts whose faces meet (a lid resting on a rim) but do not overlap.
 - `openscad-mcp-v2 --check` prints the setup report of `check_setup` in a terminal and exits with 1 when something is missing, so a setup script or coding agent can check the installation without an MCP client.

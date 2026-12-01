@@ -155,6 +155,7 @@ function savedData(saved: SaveResult): Record<string, unknown> {
     name: saved.paths.slug,
     version: saved.saved.version,
     path: saved.paths.scad,
+    ...(saved.paths.linked ? { linked: true } : {}),
     lines: saved.saved.lines,
     ...(saved.external ? { external_edit_version: saved.external.version } : {}),
   };
@@ -169,7 +170,7 @@ export function registerDesignTools(env: ToolEnv) {
     {
       title: "List designs",
       description:
-        "OpenSCAD: lists the designs in the workspace with description, latest version number, time of the last change and the path of the .scad file. Most recently changed first.",
+        "OpenSCAD: lists the designs in the workspace with description, latest version number, time of the last change and the path of the .scad file; linked designs (link_file) show the path of their file outside the workspace. Most recently changed first.",
       inputSchema: z.object({}),
       annotations: READ,
     },
@@ -179,7 +180,7 @@ export function registerDesignTools(env: ToolEnv) {
       const lines = designs.length
         ? designs.map(
             (d) =>
-              `- ${d.name} (v${d.version}, changed ${d.updated_at.slice(0, 16).replace("T", " ")} UTC)${d.description ? `: ${d.description}` : ""}`,
+              `- ${d.name} (v${d.version}, changed ${d.updated_at.slice(0, 16).replace("T", " ")} UTC${d.linked ? `, ${d.missing ? "linked file is gone" : "linked file"}: ${d.path}` : ""})${d.description ? `: ${d.description}` : ""}`,
           )
         : ["No designs yet. create_design starts one."];
       return result([`Workspace: ${config.workspace}`, ...lines].join("\n"), {
@@ -302,7 +303,7 @@ export function registerDesignTools(env: ToolEnv) {
       const code = shown?.code ?? design.code;
       const head = shown
         ? `Design "${design.paths.slug}", version ${shown.meta.version} of ${design.meta.version} (${shown.meta.source}${shown.meta.note ? `: ${shown.meta.note}` : ""}). The current code is version ${design.meta.version}.`
-        : `Design "${design.paths.slug}", version ${design.meta.version}: ${design.paths.scad}`;
+        : `Design "${design.paths.slug}", version ${design.meta.version}: ${design.paths.scad}${design.paths.linked ? " (linked file, edited where it is)" : ""}`;
       // Parameters describe the current file, so they are left out for an old version.
       let parameters: DesignParameter[] = [];
       if (!shown) {
@@ -332,6 +333,7 @@ export function registerDesignTools(env: ToolEnv) {
           latest_version: design.meta.version,
           description: design.meta.description,
           path: design.paths.scad,
+          ...(design.paths.linked ? { linked: true } : {}),
           updated_at: design.meta.updated_at,
           code,
           ...(parameters.length ? { parameters } : {}),

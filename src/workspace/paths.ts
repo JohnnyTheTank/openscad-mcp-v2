@@ -45,9 +45,12 @@ export function inWorkspace(config: Pick<Config, "workspace">, ...segments: stri
 
 export interface DesignPaths {
   slug: string;
+  /** The design's folder in the workspace: metadata, versions, renders, exports. */
   dir: string;
-  /** <dir>/<slug>.scad */
+  /** <dir>/<slug>.scad, or for a linked design the absolute path of the user's file outside the workspace. */
   scad: string;
+  /** True when the .scad file is an existing file linked with link_file and edited where it is. */
+  linked: boolean;
   /** <dir>/design.json */
   meta: string;
   versions: string;
@@ -62,12 +65,17 @@ export function designPaths(config: Pick<Config, "workspace">, name: string): De
     slug,
     dir,
     scad: path.join(dir, `${slug}.scad`),
+    linked: false,
     meta: path.join(dir, "design.json"),
     versions: path.join(dir, "versions"),
     renders: path.join(dir, "renders"),
     exports: path.join(dir, "exports"),
   };
 }
+
+/** OpenSCAD runs inside the folder of the .scad file, so relative include<> and use<> resolve as in the GUI. */
+export const scadDir = (paths: Pick<DesignPaths, "scad">) => path.dirname(paths.scad);
+export const scadFileName = (paths: Pick<DesignPaths, "scad">) => path.basename(paths.scad);
 
 /** Server-side state that is not a design (dot folders are never listed as designs). */
 export const stateDir = (config: Pick<Config, "workspace">) => path.join(config.workspace, ".openscad-mcp");

@@ -1,5 +1,6 @@
 /** Runs against the real OpenSCAD when it is installed; skipped otherwise. */
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { NOTES } from "../../src/guidelines/libraries.js";
 import { PRINTING_GUIDELINES } from "../../src/guidelines/printing.js";
@@ -151,6 +152,27 @@ difference() {
     expect(analysis.text).toContain("Mesh: closed solid");
     expect(analysis.data?.duration_ms).toBeLessThan(10_000);
   });
+
+  it("validates, renders and measures a linked file with a relative include in its own folder", async () => {
+    const folder = path.join(await realpath(env.dir), "elsewhere", "shelf");
+    await mkdir(folder, { recursive: true });
+    await writeFile(path.join(folder, "sizes.scad"), "plate = [30, 15, 4];\n");
+    const file = path.join(folder, "plate.scad");
+    await writeFile(file, "include <sizes.scad>\ncube(plate);\n");
+    const linked = await mcp.call("link_file", { path: file });
+    expect(linked.text).toContain("OpenSCAD: OK (0 errors, 0 warnings).");
+    expect(linked.images).toHaveLength(1);
+    const analysis = await mcp.call("analyze_design", { name: "plate" });
+    expect(analysis.text).toContain("Size: 30 × 15 × 4 mm (X × Y × Z).");
+    await mcp.call("update_design", {
+      name: "plate",
+      edits: [{ old_string: "cube(plate);", new_string: "cube(plate * 2);" }],
+      preview: false,
+    });
+    expect(await readFile(file, "utf8")).toContain("cube(plate * 2);");
+    expect((await mcp.call("analyze_design", { name: "plate" })).text).toContain("Size: 60 × 30 × 8 mm");
+  });
+
   it("renders the fit-check pattern of the guidelines in every mode", async () => {
     const code = /## Parts that fit or move together\n[\s\S]*?```scad\n([\s\S]*?)```/.exec(
       PRINTING_GUIDELINES,

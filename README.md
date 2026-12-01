@@ -53,6 +53,7 @@ You open the 3MF in Bambu Studio, OrcaSlicer or PrusaSlicer and print it.
 - **Checks its own work.** OpenSCAD errors come back with file, line and the source around it; failed `assert()`s and missing modules count as errors, although OpenSCAD itself only warns.
 - **Sees the part.** Every save returns a rendered image of the sides you ask for; `render_views` shows any side and cuts the part open. The client compares the image with your request and fixes what is off.
 - **Live in OpenSCAD.** `open_in_openscad` opens the design in your OpenSCAD window, which follows every change. Edits you make there are noticed and kept.
+- **Works on your files too.** `link_file` takes an existing `.scad` file, such as the one open in OpenSCAD right now, and edits it where it is, with the same versions and checks.
 - **Never loses a state.** Every save is a version; going back adds a new one.
 - **Fits your printer.** Real size, closed-solid check and fit on your printers' build volumes (Bambu Lab, Prusa, Creality profiles built in, your own by size).
 - **Learns your preferences.** Corrections such as "always round the edges" are saved and come back with the guidelines for the next part.
@@ -415,6 +416,8 @@ A single call can name another one: `printer: "x1c"` or `printer: "300x300x400"`
 | `check_setup` | OpenSCAD version and path, libraries, workspace, printer profiles, state of the automatic reload |
 | `get_guidelines` | Design guidelines: workflow, code structure, FDM rules, screw sizes, installed libraries, OpenSCAD reference |
 | `list_designs` | Designs with latest version and time of change |
+| `find_scad_files` | The files OpenSCAD opened last (the first is usually the one open now), or the `.scad` files in a folder |
+| `link_file` | Makes an existing `.scad` file a design that is edited where it is; version 1 keeps it as it was |
 | `create_design` | Saves new code as version 1, validates it, returns errors with source lines and an image (isometric, or the sides listed in `views`) |
 | `update_design` | Targeted text edits or complete new code, as a new version; validates and returns an image (`views` like `create_design`) |
 | `get_design` | Current code (or an old version) with its parameters |
@@ -453,6 +456,16 @@ OpenSCAD has no remote control. `open_in_openscad` starts it with the design's f
 
 The server remembers which designs it opened and does not open a second window for the same file. A window you opened yourself is unknown to it. You can edit the code in OpenSCAD's editor: the server notices the change and keeps it as its own version before the next update.
 
+## Your existing files
+
+Say "change the bracket that is open in OpenSCAD" or "make the knob in ~/3d/knob.scad 5 mm taller". The client finds the file with `find_scad_files` (OpenSCAD's list of recent files, newest first, or a folder) and links it with `link_file`.
+
+- The file stays where it is. `update_design`, `set_parameters` and `restore_version` write into it; versions, images and exports live in the design's folder in the workspace, and `design.json` names the file. Version 1 is the file as it was found.
+- OpenSCAD runs in the file's folder, so `include <…>` and `use <…>` of neighbouring files keep working. Only the linked file is changed, never the files it includes.
+- If the file is open in OpenSCAD with **Automatic Reload and Preview** on, the window follows every change. The server sees the file as saved: save in OpenSCAD before you ask for a change, or the server works on the older state. With unsaved changes OpenSCAD asks whether to reload the file; either answer loses nothing, because every state the server wrote and every state you save is kept as a version.
+- "The file open in OpenSCAD" is the first entry of OpenSCAD's list of recent files (macOS preferences, `OpenSCAD.conf` on Linux). It needs no extra permission; on Windows the list is not read, so give the path.
+- A moved file: `link_file` with the design's name and the new path connects it again.
+
 ## Learnings
 
 The server learns from the work in your workspace. When you correct the model ("round every edge"), when a technique fails and another one works, or when you change a design yourself in OpenSCAD, the client saves a one-sentence lesson with `record_learning`. `get_guidelines` returns these learnings with the guidelines, so the next design starts with them.
@@ -476,7 +489,7 @@ The server learns from the work in your workspace. When you correct the model ("
     gui.json                 OpenSCAD windows this server opened
 ```
 
-Design names become folder names (lower-case letters, digits, dashes); nothing is written outside the workspace.
+Design names become folder names (lower-case letters, digits, dashes). Outside the workspace the server writes only into `.scad` files you linked with `link_file` (through a temporary file next to it, then a rename, so OpenSCAD never reads half a file).
 
 ## Printing
 
@@ -489,6 +502,7 @@ Printer servers can start a print without asking. This server's instructions tel
 - The closed-solid check is OpenSCAD's own. Two bodies that only share an edge pass it.
 - Wall thickness, overhangs and bridges are not measured; the guidelines make the model design for them, and the slicer preview is the final check.
 - Images show the bounding box fitted to the frame; there is no free camera yet.
+- Of a linked file only the file itself is edited; files it includes stay as they are. Code typed in OpenSCAD but not saved is not visible to the server.
 
 ## Development
 
