@@ -1,4 +1,5 @@
-# Publishes every GitHub release to npm and then to the MCP Registry.
+# Publishes every GitHub release to npm and then to the MCP Registry, and attaches the MCPB bundle
+# (openscad-mcp-v2-X.Y.Z.mcpb, one-click install in Claude Desktop) to the release.
 # No stored tokens: npm Trusted Publishing and the MCP Registry both accept GitHub's OIDC identity.
 # One-time setup on npmjs.com: package settings → Trusted Publisher → GitHub Actions with
 # repository JohnnyTheTank/openscad-mcp-v2, workflow release.yml, environment release.
@@ -47,10 +48,12 @@ jobs:
           version=$(node -p 'require("./package.json").version')
           server=$(node -p 'require("./server.json").version')
           pkg=$(node -p 'require("./server.json").packages[0].version')
+          manifest=$(node -p 'require("./manifest.json").version')
           tag=${TAG:-v$version}
-          echo "tag $tag, package.json $version, server.json $server / $pkg"
-          if [ "$tag" != "v$version" ] || [ "$server" != "$version" ] || [ "$pkg" != "$version" ]; then
-            echo "::error::Release tag, package.json and server.json must all carry the same version."
+          echo "tag $tag, package.json $version, server.json $server / $pkg, manifest.json $manifest"
+          if [ "$tag" != "v$version" ] || [ "$server" != "$version" ] || [ "$pkg" != "$version" ] \
+            || [ "$manifest" != "$version" ]; then
+            echo "::error::Release tag, package.json, server.json and manifest.json must all carry the same version."
             exit 1
           fi
           if ! grep -q "^## $version " CHANGELOG.md; then
@@ -63,6 +66,36 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - run: npm test
+
+  mcpb:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # attach the bundle to the GitHub release
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+      TAG: ${{ github.event.release.tag_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Build the MCPB bundle
+        run: |
+          npm run bundle
+          test -f "build/$PACKAGE-$VERSION.mcpb"
+      - name: Attach it to the release
+        run: |
+          file="build/$PACKAGE-$VERSION.mcpb"
+          if [ "$DRY_RUN" = "true" ] || [ -z "$TAG" ]; then
+            ls -l "$file"
+            echo "Dry run: not attached."
+          else
+            gh release upload "$TAG" "$file" --clobber --repo "$GITHUB_REPOSITORY"
+          fi
 
   npm:
     needs: verify

@@ -21,8 +21,58 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run build
-      # OpenSCAD is not installed here: the smoke test against the real CLI is skipped.
+      # OpenSCAD is not installed here: the smoke test against the real CLI is skipped. It runs in `smoke`.
       - run: npm test
+
+  # The smoke test against a real OpenSCAD: the pinned development snapshot as an AppImage, unpacked
+  # (no FUSE on the runners), rendering through Xvfb with Mesa's software OpenGL. BOSL2 is pinned too,
+  # so the library snippets of the guidelines are rendered as well.
+  # Not required yet: make it a required check once it has been green a few times.
+  smoke:
+    name: smoke (real OpenSCAD)
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    timeout-minutes: 20
+    env:
+      # files.openscad.org keeps snapshots for about a year. To move on, pick a newer
+      # OpenSCAD-YYYY.MM.DD-x86_64.AppImage from https://files.openscad.org/snapshots/ and take the
+      # hash from its .sha256 file there; keep it in step with the version the tests are checked against.
+      OPENSCAD_APPIMAGE: OpenSCAD-2026.10.11-x86_64.AppImage
+      OPENSCAD_SHA256: 35b7248e033563cbb6dc0dbe562ef37deeca13bc98de27f64ec9126f13ecad0c
+      BOSL2_COMMIT: 8bf2408c2a5f5e10abfac93f9fb00d01739618ca
+      OPENSCAD_SMOKE_REQUIRED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Install OpenSCAD (pinned snapshot, checksum-verified)
+        run: |
+          # Host libraries the AppImage does not bundle (OpenGL, X11, fonts), plus Xvfb.
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends xvfb xauth \
+            libgl1 libglx0 libegl1 libopengl0 libgl1-mesa-dri libgbm1 libdrm2 \
+            libx11-6 libx11-xcb1 libxcb1 libwayland-client0 \
+            libfontconfig1 libfreetype6 libharfbuzz0b libexpat1 fonts-liberation
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o openscad.AppImage "https://files.openscad.org/snapshots/$OPENSCAD_APPIMAGE"
+          echo "$OPENSCAD_SHA256  openscad.AppImage" | sha256sum -c -
+          chmod +x openscad.AppImage
+          ./openscad.AppImage --appimage-extract >/dev/null
+          bin="$RUNNER_TEMP/squashfs-root/usr/bin/openscad"
+          "$bin" --version
+          echo "OPENSCAD_PATH=$bin" >> "$GITHUB_ENV"
+      - name: Install BOSL2 (pinned)
+        run: |
+          lib="$RUNNER_TEMP/openscad-libraries"
+          git init -q "$lib/BOSL2"
+          git -C "$lib/BOSL2" fetch -q --depth 1 https://github.com/BelfrySCAD/BOSL2.git "$BOSL2_COMMIT"
+          git -C "$lib/BOSL2" checkout -q FETCH_HEAD
+          echo "OPENSCADPATH=$lib" >> "$GITHUB_ENV"
+      - name: Smoke test
+        run: xvfb-run -a npx vitest run test/integration/smoke.test.ts
 
   secrets:
     runs-on: ubuntu-latest
