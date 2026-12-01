@@ -63,7 +63,14 @@ const LOCATION_RES: RegExp[] = [
   /^(?<message>.*?) in file "(?<file>[^"]+)", line (?<line>\d+)(?:: (?<rest>.*))?$/,
 ];
 
+/**
+ * Longer lines are not matched against LOCATION_RES: its lazy groups backtrack quadratically on a
+ * long line full of " in file " (a message the code itself can write), which would block the server.
+ */
+const MAX_LOCATE = 4000;
+
 function locate(text: string): Pick<Diagnostic, "message" | "file" | "line"> {
+  if (text.length > MAX_LOCATE) return { message: `${text.slice(0, MAX_LOCATE).trim()} …` };
   for (const re of LOCATION_RES) {
     const m = re.exec(text);
     if (m?.groups) {
