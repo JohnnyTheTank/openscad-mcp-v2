@@ -12,9 +12,24 @@ you: "Wall holder for a 28 mm broom handle, two M4 countersunk screws"
 you: "export it"        ─► export_design ─► /…/broom-holder/exports/broom-holder-v0003.3mf
 ```
 
+## Install OpenSCAD: the development snapshot, not 2021.01
+
+> [!IMPORTANT]
+> The download button on openscad.org and most package managers give you **OpenSCAD 2021.01**. That release has no Manifold backend: full renders take seconds to minutes, so the server falls back to OpenSCAD's quick preview, which can show holes that are not in the model. Install a **development snapshot (2024 or newer)**.
+
+| System | Install |
+|---|---|
+| **macOS** | `brew install --cask openscad@snapshot` |
+| **Windows** | Installer from [openscad.org → Development Snapshots](https://openscad.org/downloads.html#snapshots) |
+| **Linux** | AppImage from [openscad.org → Development Snapshots](https://openscad.org/downloads.html#snapshots); put it on `PATH` as `openscad` or set `OPENSCAD_PATH` to it |
+
+macOS: the cask `openscad` (2021.01) is disabled in Homebrew since 2026-09-01. If an old `OpenSCAD.app` is in `/Applications`, remove it first (`brew uninstall --cask openscad`, or move it to the Trash), because the snapshot installs under the same name.
+
+Check that it worked: `check_setup` (see below) reports the version and a line like `OpenSCAD 2026.10.11 at …, Manifold 3.5.2 backend`. No "Manifold" in that line means you still have the old release. Developed and tested with 2026.10.11 on macOS; 2021.01 is not tested.
+
 ## Requirements
 
-- **OpenSCAD**. A [development snapshot](https://openscad.org/downloads.html#snapshots) (2024 or newer) is recommended: its Manifold backend renders in well under a second, so every image is the real geometry. macOS: `brew install --cask openscad@snapshot`. Developed and tested with 2026.10.11 on macOS. The 2021.01 release has no Manifold; the server then falls back to OpenSCAD's quick preview (not tested with that release).
+- **OpenSCAD** development snapshot, see above.
 - **Node.js 22** or newer.
 
 ## Setup
