@@ -68,11 +68,14 @@ function run() {
       const initial =
         raw === "true" ? true : raw === "false" ? false : /^".*"$/.test(raw) ? JSON.parse(raw) : Number(raw);
       if (typeof initial === "number" && Number.isNaN(initial)) continue;
+      // A Customizer list in the trailing comment, e.g. `// [all, box, lid]` (ranges have colons).
+      const list = /\/\/\s*\[([^\]:]+)\]/.exec(line)?.[1];
       parameters.push({
         name: m[1],
         initial,
         type: typeof initial === "string" ? "string" : typeof initial === "boolean" ? "boolean" : "number",
         group: "Parameters",
+        ...(list ? { options: list.split(",").map((v) => ({ name: v.trim(), value: v.trim() })) } : {}),
       });
     }
     console.log(JSON.stringify({ parameters, title: name.replace(/\.scad$/, "") }));
@@ -98,7 +101,8 @@ function run() {
     say(`TRACE: called by 'assert' in file ${name}, line 3`);
   }
   if (toStdout) process.exit(0);
-  if (has("empty")) {
+  const emptyPart = /\/\/ FAKE:nopart=(\w+)/.exec(code)?.[1];
+  if (has("empty") || (emptyPart && defines.part === `"${emptyPart}"`)) {
     say("Current top level object is empty.");
     process.exit(1);
   }

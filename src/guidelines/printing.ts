@@ -149,6 +149,10 @@ peg_diameter = 10;
 // Clearance between peg and socket, per side (mm)
 clearance = 0.2;
 
+/* [Parts] */
+// all: every part, laid out for printing; socket or peg: that part alone
+part = "all"; // [all, socket, peg]
+
 /* [Checks] */
 // print: the print layout; assembled: the parts in place
 show = "print"; // [print, assembled]
@@ -168,6 +172,8 @@ module peg_in_place() translate([0, 0, 2]) peg();
 
 if (show_overlap) intersection() { socket(); peg_in_place(); }
 else if (show == "assembled") { socket(); peg_in_place(); }
+else if (part == "socket") socket();
+else if (part == "peg") peg();
 else { translate([-10, 0, 0]) socket(); translate([20, 0, 0]) peg(); } // centred, 10 mm apart
 \`\`\`
 
@@ -175,7 +181,8 @@ else { translate([-10, 0, 0]) socket(); translate([20, 0, 0]) peg(); } // centre
 - \`render_views\` with \`section: {axis: "y", at: 0}\` and \`params: {show: "assembled"}\` cuts the assembly open: the \`front\` view shows the fit in profile, cut faces in orange: lips in grooves, threads, pins in their holes, the gap all around.
 - \`measure_design\` with \`params: {show: "assembled"}\` gives the gap in numbers: a line across the fit, \`{through: [0, 0, 6], axis: "x"}\`, returns the solid and empty stretches along X, here socket wall, 0.2 empty, peg 10, 0.2 empty, socket wall. Measure clearances, wall thicknesses and hole sizes this way instead of estimating them from an image; one call takes up to 10 lines.
 - \`analyze_design\` with \`params: {show_overlap: true}\` answers whether the parts collide: "Empty" means they do not touch, "Touching only" means faces meet without overlapping (a lid resting on a rim), a size means they overlap there. Every call is a full render, so let one call answer for all parts: with more than two, \`show_overlap\` is the union of the intersections of every pair that can meet (\`union() { intersection() { a(); b(); } intersection() { b(); c(); } }\`). A moving part gets a pose parameter (an angle) and at most three checks: the print pose, one pose in between, and just past the end stop. Do not sweep a pose or search for a clearance with repeated calls; take clearances from these guidelines, and once a check is "Empty", move on.
-- The defaults stay the print layout (\`show = "print"\`, \`show_overlap = false\`): that is what gets exported.
+- The defaults stay the print layout (\`show = "print"\`, \`show_overlap = false\`, \`part = "all"\`): that is what gets exported.
+- A design with more than one part gets the \`part\` parameter: "all" is the print layout, every other value draws that one part alone, on z = 0 in its print orientation. \`export_design\` with \`parts: true\` then writes one file per part, so the user can print a single part again; \`params: {part: "peg"}\` on \`analyze_design\` gives the size of one part.
 
 ## Recipes for common mechanisms
 

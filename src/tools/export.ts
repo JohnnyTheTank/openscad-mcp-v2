@@ -2,10 +2,11 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import * as z from "zod/v4";
-import { buildModel, formatValidation } from "../openscad/engine.js";
+import { UserError } from "../errors.js";
+import { buildModel, type DesignParameter, formatValidation, readParameters } from "../openscad/engine.js";
 import { readDesign } from "../workspace/designs.js";
-import { versionLabel } from "../workspace/paths.js";
-import { printerArg } from "./analyze.js";
+import { designSlug, versionLabel } from "../workspace/paths.js";
+import { isEmptyModel, printerArg } from "./analyze.js";
 import { designName, externalNote, validationData } from "./designs.js";
 import { describeGeometry, selectPrinters } from "./geometry.js";
 import { duration, paramsArg, result, safe, type ToolEnv, WRITE_IDEMPOTENT } from "./util.js";
@@ -17,6 +18,23 @@ const kB = (bytes: number) =>
 
 export const HANDOFF = `Next step: this file is the model, not a print job. A slicer (Bambu Studio, OrcaSlicer, PrusaSlicer) turns it into one; a printer MCP server that slices can take the path as it is. Start a print only after the user asked for it in this conversation.`;
 
+/** Values of the `part` parameter that show several parts at once rather than one part. */
+const LAYOUT_VALUES = new Set(["all", "print", "layout", "assembled", "assembly"]);
+
+const NO_PARTS =
+  'For `parts: true` the design needs a string parameter `part` with a Customizer list of its parts, e.g. `part = "all"; // [all, box, lid]`, where "all" is the print layout and every other value draws that one part alone, on z = 0 in its print orientation. Add it with update_design, or export without `parts`.';
+
+/** The values of the design's `part` parameter that each stand for one part. */
+export function partValues(parameters: DesignParameter[]): string[] {
+  const part = parameters.find((p) => p.name === "part");
+  if (part?.type !== "string") throw new UserError(NO_PARTS);
+  const values = (part.options ?? [])
+    .map((o) => o.value)
+    .filter((v): v is string => typeof v === "string" && !LAYOUT_VALUES.has(v.toLowerCase()));
+  if (values.length === 0) throw new UserError(NO_PARTS);
+  return [...new Set(values)];
+}
+
 export function registerExportTools(env: ToolEnv) {
   const { server, config } = env;
 
@@ -25,16 +43,22 @@ export function registerExportTools(env: ToolEnv) {
     {
       title: "Export a design",
       description:
-        "OpenSCAD: renders the final geometry of a design and writes it to the design's exports folder as 3MF (default) or binary STL. Returns the absolute file path, the size and bounding box in mm, the fit per configured printer, the mesh and bed-contact checks and the print orientation stated in the code. The file name carries the version, so earlier exports stay. `params` exports a variant without changing the design. This server does not slice or print.",
+        "OpenSCAD: renders the final geometry of a design and writes it to the design's exports folder as 3MF (default) or binary STL. Returns the absolute file path, the size and bounding box in mm, the fit per configured printer, the mesh and bed-contact checks and the print orientation stated in the code. The file name carries the version, so earlier exports stay. `params` exports a variant without changing the design. `parts: true` writes one file per part instead: one for every value of the design's string parameter `part` except all, print, layout, assembled and assembly, each rendered with only that value set, with its own size, fit and checks. This server does not slice or print.",
       inputSchema: z.object({
         name: designName,
         format: z.enum(["3mf", "stl"]).optional().describe('Default "3mf".'),
         printer: printerArg,
         params: paramsArg,
+        parts: z
+          .boolean()
+          .optional()
+          .describe(
+            'true: one file per value of the `part` parameter (e.g. "box" and "lid"), not the print layout.',
+          ),
       }),
       annotations: WRITE_IDEMPOTENT,
     },
-    safe(async ({ name, format, printer, params }, ctx) => {
+    safe(async ({ name, format, printer, params, parts }, ctx) => {
       const design = await readDesign(config, name);
       const printers = selectPrinters(config.printers, printer);
       const { bin } = await env.openscad();
@@ -44,10 +68,87 @@ export function registerExportTools(env: ToolEnv) {
       const variant = overrides.length
         ? `-${createHash("sha256").update(JSON.stringify(params)).digest("hex").slice(0, 6)}`
         : "";
-      const out = path.join(
-        design.paths.exports,
-        `${design.paths.slug}-v${versionLabel(design.meta.version)}${variant}.${fmt}`,
-      );
+      const fileName = (suffix: string) =>
+        path.join(
+          design.paths.exports,
+          `${design.paths.slug}-v${versionLabel(design.meta.version)}${variant}${suffix}.${fmt}`,
+        );
+      const note = overrides.length
+        ? `Exported with parameter overrides: ${overrides.join(", ")}.`
+        : undefined;
+
+      if (parts) {
+        if (params && "part" in params) {
+          throw new UserError(
+            "`parts: true` sets `part` for every part itself; leave `part` out of `params`.",
+          );
+        }
+        const values = partValues(await readParameters(bin, design, config, ctx.mcpReq.signal));
+        const builds = await Promise.all(
+          values.map(async (value) => ({
+            value,
+            built: await buildModel(bin, design, config, {
+              out: fileName(`-${designSlug(value)}`),
+              format: fmt,
+              params: { ...params, part: value },
+              title: `${design.paths.slug} ${value}`,
+              signal: ctx.mcpReq.signal,
+            }),
+          })),
+        );
+        const lines: string[] = [];
+        const data: Record<string, unknown>[] = [];
+        for (const { value, built } of builds) {
+          if (built.file && built.geometry) {
+            const geo = describeGeometry(built.geometry, printers, design.code);
+            lines.push(
+              `Part "${value}": ${built.file} (${kB(built.bytes ?? 0)}, rendered in ${duration(built.report.durationMs)})`,
+              ...geo.lines.map((l) => `  ${l}`),
+            );
+            if (!built.report.ok || built.report.warnings.length)
+              lines.push(`  ${formatValidation(built.report)}`);
+            data.push({ part: value, exported: true, path: built.file, bytes: built.bytes, ...geo.data });
+          } else {
+            const empty = isEmptyModel(built.report);
+            lines.push(
+              empty
+                ? `Part "${value}": not exported, the model is empty with part = "${value}". Draw that part when \`part\` has this value, or remove the value from the parameter's list.`
+                : `Part "${value}": not exported.\n  ${formatValidation(built.report)}`,
+            );
+            data.push({
+              part: value,
+              exported: false,
+              ...(empty ? { empty: true } : {}),
+              ...validationData(built.report),
+            });
+          }
+        }
+        const done = data.filter((d) => d.exported).length;
+        return result(
+          [
+            `Exported ${done} of ${values.length} parts of "${design.paths.slug}" version ${design.meta.version} as ${fmt.toUpperCase()}, one file per part:`,
+            note,
+            externalNote(design.external),
+            ...lines,
+            done < values.length
+              ? "Fix the parts that failed with update_design and export again."
+              : undefined,
+            HANDOFF,
+          ]
+            .filter(Boolean)
+            .join("\n"),
+          {
+            name: design.paths.slug,
+            version: design.meta.version,
+            format: fmt,
+            exported: done === values.length,
+            ...(overrides.length ? { params } : {}),
+            parts: data,
+          },
+        );
+      }
+
+      const out = fileName("");
       const built = await buildModel(bin, design, config, {
         out,
         format: fmt,
@@ -55,9 +156,6 @@ export function registerExportTools(env: ToolEnv) {
         title: design.paths.slug,
         signal: ctx.mcpReq.signal,
       });
-      const note = overrides.length
-        ? `Exported with parameter overrides: ${overrides.join(", ")}.`
-        : undefined;
       if (!built.file || !built.geometry) {
         return result(
           [

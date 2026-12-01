@@ -5,10 +5,12 @@
 ### Added
 
 - `measure_design` measures the rendered model along lines parallel to X, Y or Z and returns the solid and empty stretches with their lengths and coordinates in mm: wall thickness, the gap between two parts, hole and slot widths. Points are reported as solid, empty or on a surface. With `params` it measures a variant such as an assembled pose. The mesh is read in the server (binary STL, winding numbers), one OpenSCAD run per call.
+- `export_design` with `parts: true` writes one file per part, such as box and lid, so a single part can be printed again. The parts come from the design's string parameter `part` (`part = "all"; // [all, box, lid]`): every value except the layout (`all`, `print`, `layout`, `assembled`, `assembly`) is rendered alone, with its own size, printer fit and checks.
 
 ### Guidelines
 
 - Parts that fit or move together: measure the clearance in the assembled pose with `measure_design` instead of estimating it from an image; the hinge recipe names the line that shows the gaps between the knuckles (both checked against OpenSCAD in the smoke test).
+- Designs with several parts get the `part` parameter: "all" is the print layout, every other value draws one part alone on the bed. The fit-check pattern and the snap-box example use it.
 
 ## 1.1.0 — 2026-12-01
 

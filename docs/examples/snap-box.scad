@@ -19,6 +19,8 @@ fit = 0.25; // [0.1:0.05:0.6]
 bead = 0.6; // [0.3:0.1:1.2]
 // Gap between box and lid on the print bed (mm)
 gap = 8;
+// all: box and lid side by side; box or lid: that part alone
+part = "all"; // [all, box, lid]
 
 $fn = 64;
 
@@ -53,5 +55,9 @@ module lid() {
   }
 }
 
-translate([-(outer_w + gap) / 2, 0, 0]) box();
-translate([(outer_w + gap) / 2, 0, 0]) lid();
+if (part == "box") box();
+else if (part == "lid") lid();
+else {
+  translate([-(outer_w + gap) / 2, 0, 0]) box();
+  translate([(outer_w + gap) / 2, 0, 0]) lid();
+}
