@@ -1,21 +1,69 @@
-# openscad-mcp-v2
+# OpenSCAD MCP
 
-A local [MCP](https://modelcontextprotocol.io) server for [OpenSCAD](https://openscad.org). You describe a part in a chat with Claude (or another MCP client); the client writes parametric OpenSCAD code, and this server stores it, validates it with OpenSCAD, renders images the client checks, shows the model in your OpenSCAD window, keeps every version and exports a 3MF or STL file for your slicer.
+**Describe a part to Claude, get a 3MF for your 3D printer: as parametric OpenSCAD code you can open, change and keep.**
 
-The server calls no language model. The MCP client is the model; the server gives it tools and design guidelines for 3D printing.
+[![npm](https://img.shields.io/npm/v/openscad-mcp-v2)](https://www.npmjs.com/package/openscad-mcp-v2)
+[![MCP Registry](https://img.shields.io/badge/MCP_Registry-openscad--mcp--v2-blue)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.JohnnyTheTank/openscad-mcp-v2)
+[![Node](https://img.shields.io/node/v/openscad-mcp-v2)](https://nodejs.org)
+[![License: MIT](https://img.shields.io/npm/l/openscad-mcp-v2)](LICENSE)
+
+<p align="center">
+  <img src="docs/images/broom-holder.png" width="600" alt="Rendered wall holder for a broom handle: a C-shaped clip on a wall plate with two countersunk screw holes">
+  <br>
+  <em>"Wall holder for a 28 mm broom handle, two M4 countersunk screws." Rendered by this server, 70 × 38 × 22 mm, fits a Bambu Lab A1 mini.</em>
+</p>
+
+A local [MCP](https://modelcontextprotocol.io) server for [OpenSCAD](https://openscad.org). You describe a part in Claude Desktop, Claude Code or another MCP client. The client writes the OpenSCAD code; this server checks it with OpenSCAD, renders images so the client can see what it built and fix it, shows the model live in your OpenSCAD window, keeps every version and exports a 3MF or STL for your slicer.
+
+## Is this for you?
+
+- You have a 3D printer and want **functional parts**: holders, clips, boxes, spacers, replacement knobs, adapters. You don't want to learn CAD for each one.
+- You already use **Claude** (or another MCP client). The server calls no language model and needs **no API key**: your client does the thinking with your existing plan.
+- You want **code, not a frozen mesh**: every size is a named parameter (`handle_d = 28;`), so "make it 2 mm wider" is a one-value change and the file still opens in OpenSCAD's Customizer years later.
+- You want to **see the part before printing**: the client looks at real renders, checks the size against your printer's build volume and fixes its own errors.
+
+Not a good fit: organic or sculpted shapes (figures, faces, terrain). OpenSCAD builds parts from cubes, cylinders and extrusions, which suits technical parts and not sculptures.
+
+## Examples
+
+Requests like these, with the code Claude wrote through this server and the images the server rendered. The code is in [`docs/examples/`](docs/examples), including the [broom holder](docs/examples/broom-holder.scad) above.
+
+| | | |
+|---|---|---|
+| <img src="docs/images/snap-box.png" width="300" alt="Rendered box with rounded corners and a snap-fit lid lying next to it"> | <img src="docs/images/phone-stand.png" width="300" alt="Rendered phone stand with a leaning back, a front lip and a slot for the charging cable"> | <img src="docs/images/knob.png" width="300" alt="Rendered round knob with grip flutes and a pointer mark on top"> |
+| *"A 60 × 40 × 30 mm box with a snap-fit lid."* Box and lid side by side on the bed. [code](docs/examples/snap-box.scad) | *"A phone stand with a slot for the charging cable."* Prints without supports. [code](docs/examples/phone-stand.scad) | *"A replacement knob for a 6 mm D-shaft, 36 mm across."* D-shaped hole underneath. [code](docs/examples/knob.scad) |
+
+## What a session looks like
 
 ```
 you: "Wall holder for a 28 mm broom handle, two M4 countersunk screws"
  └─ client writes SCAD ─► create_design ─► OpenSCAD errors and a rendered image come back
                           update_design ◄─ client fixes what it sees
                           open_in_openscad ─► the model is in your OpenSCAD window and follows changes
-you: "export it"        ─► export_design ─► /…/broom-holder/exports/broom-holder-v0003.3mf
+you: "2 mm more clearance, then export it"
+                          set_parameters ─► export_design ─► /…/broom-holder/exports/broom-holder-v0003.3mf
 ```
 
-## Install OpenSCAD: the development snapshot, not 2021.01
+You open the 3MF in Bambu Studio, OrcaSlicer or PrusaSlicer and print it.
+
+## What it does
+
+- **Checks its own work.** OpenSCAD errors come back with file, line and the source around it; failed `assert()`s and missing modules count as errors, although OpenSCAD itself only warns.
+- **Sees the part.** Every save returns a rendered image; `render_views` shows any side. The client compares the image with your request and fixes what is off.
+- **Live in OpenSCAD.** `open_in_openscad` opens the design in your OpenSCAD window, which follows every change. Edits you make there are noticed and kept.
+- **Never loses a state.** Every save is a version; going back adds a new one.
+- **Fits your printer.** Real size, closed-solid check and fit on your printers' build volumes (Bambu Lab, Prusa, Creality profiles built in, your own by size).
+- **Learns your preferences.** Corrections such as "always round the edges" are saved and come back with the guidelines for the next part.
+- **Designs for FDM.** Built-in guidelines for wall thickness, overhangs, tolerances, screw and nut sizes, plus usage notes for BOSL2, NopSCADlib and MCAD when installed.
+
+## Quickstart
+
+You need **Node.js 22** or newer and **OpenSCAD**.
+
+### 1. Install OpenSCAD: the development snapshot, not 2021.01
 
 > [!IMPORTANT]
-> The download button on openscad.org and most package managers give you **OpenSCAD 2021.01**. That release has no Manifold backend: full renders take seconds to minutes, so the server falls back to OpenSCAD's quick preview, which can show holes that are not in the model. Install a **development snapshot (2024 or newer)**.
+> The download button on openscad.org and most package managers give you **OpenSCAD 2021.01**. Install a **development snapshot (2024 or newer)** instead.
 
 | System | Install |
 |---|---|
@@ -23,20 +71,22 @@ you: "export it"        ─► export_design ─► /…/broom-holder/exports/br
 | **Windows** | Installer from [openscad.org → Development Snapshots](https://openscad.org/downloads.html#snapshots) |
 | **Linux** | AppImage from [openscad.org → Development Snapshots](https://openscad.org/downloads.html#snapshots); put it on `PATH` as `openscad` or set `OPENSCAD_PATH` to it |
 
+<details>
+<summary>Why the snapshot, and how to check</summary>
+
+2021.01 has no Manifold backend: full renders take seconds to minutes, so the server falls back to OpenSCAD's quick preview, which can show holes that are not in the model.
+
 macOS: the cask `openscad` (2021.01) is disabled in Homebrew since 2026-09-01. If an old `OpenSCAD.app` is in `/Applications`, remove it first (`brew uninstall --cask openscad`, or move it to the Trash), because the snapshot installs under the same name.
 
-Check that it worked: `check_setup` (see below) reports the version and a line like `OpenSCAD 2026.10.11 at …, Manifold 3.5.2 backend`. No "Manifold" in that line means you still have the old release. Developed and tested with 2026.10.11 on macOS; 2021.01 is not tested.
+Check that it worked: `check_setup` reports the version and a line like `OpenSCAD 2026.10.11 at …, Manifold 3.5.2 backend`. No "Manifold" in that line means you still have the old release. Developed and tested with 2026.10.11 on macOS; 2021.01 is not tested.
 
-## Requirements
+</details>
 
-- **OpenSCAD** development snapshot, see above.
-- **Node.js 22** or newer.
+### 2. Add the server to your client
 
-## Setup
+The server is on npm as [`openscad-mcp-v2`](https://www.npmjs.com/package/openscad-mcp-v2); `npx` fetches and starts it, nothing else to install. Set `OPENSCAD_MCP_PRINTERS` to your printers ([profiles](#printer-profiles)).
 
-The server is on npm as [`openscad-mcp-v2`](https://www.npmjs.com/package/openscad-mcp-v2); `npx` fetches and starts it, nothing else to install.
-
-### Claude Code
+#### Claude Code
 
 ```bash
 claude mcp add openscad \
@@ -45,9 +95,9 @@ claude mcp add openscad \
   -- npx -y openscad-mcp-v2
 ```
 
-Add `--scope user` to have it in every project. Then ask for a part, or start with the prompt `new_design`.
+Add `--scope user` to have it in every project.
 
-### Claude Desktop
+#### Claude Desktop
 
 `claude_desktop_config.json` (Settings → Developer → Edit Config):
 
@@ -66,7 +116,13 @@ Add `--scope user` to have it in every project. Then ask for a part, or start wi
 }
 ```
 
-Ask the client to run `check_setup` first: it reports the OpenSCAD version, the libraries it found, the workspace and the printer profiles, and says what is missing.
+### 3. Check the setup and ask for a part
+
+Ask the client to run `check_setup`: it reports the OpenSCAD version, the libraries it found, the workspace and the printer profiles, and says what is missing. Then describe a part, for example:
+
+> A cable clip for the edge of my desk, desk 25 mm thick, room for three USB-C cables. Open it in OpenSCAD.
+
+Or start with the prompt `new_design`. Designs are saved in `~/openscad-designs` unless you set `OPENSCAD_MCP_WORKSPACE`.
 
 ## Configuration
 
