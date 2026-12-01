@@ -1,0 +1,69 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.JohnnyTheTank/openscad-mcp-v2",
+  "title": "OpenSCAD MCP V2",
+  "description": "Write, validate, render, version and export parametric OpenSCAD designs for 3D printing.",
+  "repository": {
+    "url": "https://github.com/JohnnyTheTank/openscad-mcp-v2",
+    "source": "github"
+  },
+  "websiteUrl": "https://github.com/JohnnyTheTank/openscad-mcp-v2",
+  "version": "1.0.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "openscad-mcp-v2",
+      "version": "1.0.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "OPENSCAD_PATH",
+          "description": "OpenSCAD executable, a command name, or the .app bundle on macOS (default: auto-detect)",
+          "isRequired": false
+        },
+        {
+          "name": "OPENSCAD_MCP_WORKSPACE",
+          "description": "Folder with one sub-folder per design (default ~/openscad-designs)",
+          "isRequired": false
+        },
+        {
+          "name": "OPENSCAD_MCP_PRINTERS",
+          "description": "Comma-separated printer profiles for the fit check, e.g. a1,a1mini or voron:350x350x340; the first is the default",
+          "isRequired": false
+        },
+        {
+          "name": "OPENSCAD_MCP_PREVIEW",
+          "description": "auto (default): create_design and update_design attach an image; never: only render_views renders",
+          "isRequired": false
+        },
+        {
+          "name": "OPENSCAD_MCP_IMAGE_SIZE",
+          "description": "Size of rendered images in pixels (default 800x600)",
+          "isRequired": false
+        },
+        {
+          "name": "OPENSCAD_MCP_COLORSCHEME",
+          "description": "OpenSCAD colour scheme for images (default Tomorrow)",
+          "isRequired": false
+        },
+        {
+          "name": "OPENSCAD_MCP_PREVIEW_TIMEOUT_MS",
+          "description": "Limit for validation and the automatic image in ms (default 60000)",
+          "isRequired": false
+        },
+        {
+          "name": "OPENSCAD_MCP_RENDER_TIMEOUT_MS",
+          "description": "Limit for render_views, analyze_design and export_design in ms (default 300000)",
+          "isRequired": false
+        },
+        {
+          "name": "OPENSCAD_MCP_MANAGE_GUI_PREFS",
+          "description": "false: never change OpenSCAD's \"Automatic Reload and Preview\" setting (default true)",
+          "isRequired": false
+        }
+      ]
+    }
+  ]
+}

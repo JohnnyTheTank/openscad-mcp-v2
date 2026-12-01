@@ -34,14 +34,7 @@ Check that it worked: `check_setup` (see below) reports the version and a line l
 
 ## Setup
 
-The package is not on npm yet. From a checkout:
-
-```bash
-git clone https://github.com/JohnnyTheTank/openscad-mcp-v2.git
-cd openscad-mcp-v2
-npm install
-npm run build
-```
+The server is on npm as [`openscad-mcp-v2`](https://www.npmjs.com/package/openscad-mcp-v2); `npx` fetches and starts it, nothing else to install.
 
 ### Claude Code
 
@@ -49,7 +42,7 @@ npm run build
 claude mcp add openscad \
   -e OPENSCAD_MCP_WORKSPACE=~/openscad-designs \
   -e OPENSCAD_MCP_PRINTERS=a1,a1mini \
-  -- node /absolute/path/to/openscad-mcp-v2/dist/index.js
+  -- npx -y openscad-mcp-v2
 ```
 
 Add `--scope user` to have it in every project. Then ask for a part, or start with the prompt `new_design`.
@@ -62,8 +55,8 @@ Add `--scope user` to have it in every project. Then ask for a part, or start wi
 {
   "mcpServers": {
     "openscad": {
-      "command": "node",
-      "args": ["/absolute/path/to/openscad-mcp-v2/dist/index.js"],
+      "command": "npx",
+      "args": ["-y", "openscad-mcp-v2"],
       "env": {
         "OPENSCAD_MCP_WORKSPACE": "~/openscad-designs",
         "OPENSCAD_MCP_PRINTERS": "a1,a1mini"
@@ -187,6 +180,15 @@ Printer servers can start a print without asking. This server's instructions tel
 
 ## Development
 
+From a checkout, point the client at `node /absolute/path/to/openscad-mcp-v2/dist/index.js` instead of `npx -y openscad-mcp-v2`:
+
+```bash
+git clone https://github.com/JohnnyTheTank/openscad-mcp-v2.git
+cd openscad-mcp-v2
+npm install
+npm run build
+```
+
 ```bash
 npm test             # unit and integration tests; a smoke test uses the installed OpenSCAD when present
 npm run typecheck
@@ -196,6 +198,10 @@ npx tsx scripts/call.ts render_views '{"name":"x"}' --images /tmp/out
 ```
 
 Notes for coding agents are in [CLAUDE.md](CLAUDE.md).
+
+### Releasing
+
+Set the new version in `package.json` (`npm version X.Y.Z --no-git-tag-version`) and in both places in `server.json`, add a `## X.Y.Z — date` section to the [CHANGELOG](CHANGELOG.md), merge to `main`, then publish a GitHub release `vX.Y.Z`. [`release.yml`](.github/workflows/release.yml) checks versions and CHANGELOG, runs the tests and publishes to npm (Trusted Publishing) and then to the MCP Registry, both through GitHub's OIDC identity without stored tokens. `gh workflow run release.yml` (a dry run by default) checks everything without publishing.
 
 ## Background
 
