@@ -2,7 +2,7 @@
 
 **Describe a part to your AI assistant, get a 3MF for your 3D printer: as parametric OpenSCAD code you can open, change and keep.**
 
-Works with Claude Desktop, Claude Code, Cursor, VS Code (Copilot), Windsurf, Cline, OpenAI Codex, Gemini CLI, Zed and other MCP clients.
+Works with Claude Desktop, Claude Code, ChatGPT (desktop app), OpenAI Codex, Cursor, VS Code (Copilot), Windsurf, Cline, Gemini CLI, Zed and other MCP clients.
 
 [![npm](https://img.shields.io/npm/v/openscad-mcp-v2)](https://www.npmjs.com/package/openscad-mcp-v2)
 [![MCP Registry](https://img.shields.io/badge/MCP_Registry-openscad--mcp--v2-blue)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.JohnnyTheTank/openscad-mcp-v2)
@@ -60,7 +60,43 @@ You open the 3MF in Bambu Studio, OrcaSlicer or PrusaSlicer and print it.
 
 ## Quickstart
 
-You need **Node.js 22** or newer and **OpenSCAD**.
+You need **Node.js 22** or newer and **OpenSCAD**. Set them up by hand (steps 1 to 3 below), or let a coding agent do it.
+
+### Let your coding agent set it up
+
+Paste this into Claude Code, Codex, Cursor or another coding agent that can run commands on your computer:
+
+```text
+Set up the OpenSCAD MCP server openscad-mcp-v2 for me on this computer.
+Instructions and client configurations: https://github.com/JohnnyTheTank/openscad-mcp-v2#readme
+
+1. Node.js: run `node --version`. It must be 22 or newer. If it is missing or older,
+   tell me how to install it and stop.
+2. OpenSCAD: it must be a development snapshot from 2024 or newer, not the 2021.01 release.
+   Check `openscad --version`; on macOS also look for /Applications/OpenSCAD.app.
+   - macOS: `brew install --cask openscad@snapshot`. If an old OpenSCAD.app is in the way,
+     ask me before removing it.
+   - Windows or Linux: show me the snapshot download on
+     https://openscad.org/downloads.html#snapshots. On Linux, put the AppImage on PATH as
+     `openscad`, or remember its path for OPENSCAD_PATH.
+3. Printers: ask me which 3D printers I use. Built-in profiles: a1mini, a1, p1p, p1s, x1c,
+   x1e, h2s, h2d, mk4, mini, ender3; any other as name:WIDTHxDEPTHxHEIGHT in mm.
+   The first one is the default. This becomes OPENSCAD_MCP_PRINTERS, comma-separated.
+4. Check: if `npx -y openscad-mcp-v2 --help` lists `--check`, run
+   `npx -y openscad-mcp-v2 --check` with OPENSCAD_MCP_PRINTERS (and OPENSCAD_PATH if needed)
+   set. Exit code 1 means a problem; fix what it reports. Without `--check` in the help,
+   skip this step, and do not run the bare command: it starts the server and waits for input.
+5. Clients: ask me which MCP clients I want to use it in (for example Claude Desktop,
+   Claude Code, ChatGPT desktop, Codex, Cursor, VS Code). Add the server to each one as the
+   README section "Add the server to your client" shows: command `npx`, arguments
+   `-y openscad-mcp-v2`, and the environment variables from steps 2 and 3. Back up each
+   config file first, merge into it and keep the other servers that are there.
+6. Libraries: ask me whether to install BOSL2. If yes, clone
+   https://github.com/BelfrySCAD/BOSL2 into the library folder that `--check` reports
+   (macOS default: ~/Documents/OpenSCAD/libraries/BOSL2).
+7. Tell me which clients I have to restart, and that I can then ask there:
+   "Run check_setup, then design a wall hook for a 28 mm broom handle."
+```
 
 ### 1. Install OpenSCAD: the development snapshot, not 2021.01
 
@@ -86,13 +122,14 @@ Check that it worked: `check_setup` reports the version and a line like `OpenSCA
 
 ### 2. Add the server to your client
 
-The server is on npm as [`openscad-mcp-v2`](https://www.npmjs.com/package/openscad-mcp-v2); `npx` fetches and starts it, nothing else to install. Every client starts it the same way: command `npx`, arguments `-y openscad-mcp-v2`, plus optional [environment variables](#configuration). Set `OPENSCAD_MCP_PRINTERS` to your printers ([profiles](#printer-profiles)). Only the place where this goes differs between clients.
+The server is on npm as [`openscad-mcp-v2`](https://www.npmjs.com/package/openscad-mcp-v2); `npx` fetches and starts it, nothing else to install. Every client starts it the same way: command `npx`, arguments `-y openscad-mcp-v2`, plus optional [environment variables](#configuration). Set `OPENSCAD_MCP_PRINTERS` to your printers ([profiles](#printer-profiles)). Only the place where this goes differs between clients: open yours below.
 
-Your client needs to start local (stdio) MCP servers. It should also pass images from tool results to a model that can see them: the server returns renders so the model can check its work. A text-only model still gets errors, sizes and the printer fit.
+Your client needs to start local (stdio) MCP servers, so ChatGPT works in the desktop app but not on the web. The client should also pass images from tool results to a model that can see them: the server returns renders so the model can check its work. A text-only model still gets errors, sizes and the printer fit.
 
-#### Claude Desktop, Cursor, Windsurf, Cline, Gemini CLI and most other clients
+<details>
+<summary><b>Claude Desktop</b></summary>
 
-These use an `mcpServers` block:
+Settings → Developer → Edit Config opens `claude_desktop_config.json`. Add:
 
 ```json
 {
@@ -109,17 +146,12 @@ These use an `mcpServers` block:
 }
 ```
 
-| Client | Where |
-|---|---|
-| Claude Desktop | Settings → Developer → Edit Config (`claude_desktop_config.json`) |
-| Cursor | `~/.cursor/mcp.json`, or `.cursor/mcp.json` in a project |
-| Windsurf | `~/.codeium/windsurf/mcp_config.json` (Cascade → MCP → View raw config) |
-| Cline | MCP Servers → Configure MCP Servers (`cline_mcp_settings.json`) |
-| Gemini CLI | `~/.gemini/settings.json`, or `.gemini/settings.json` in a project |
+Restart Claude Desktop.
 
-Restart the client after editing the file.
+</details>
 
-#### Claude Code
+<details>
+<summary><b>Claude Code</b></summary>
 
 ```bash
 claude mcp add openscad \
@@ -130,7 +162,33 @@ claude mcp add openscad \
 
 Add `--scope user` to have it in every project.
 
-#### OpenAI Codex (CLI and IDE extension)
+</details>
+
+<details>
+<summary><b>ChatGPT (desktop app)</b></summary>
+
+Settings → MCP servers → Add server → **STDIO**:
+
+- Command: `npx`
+- Arguments: `-y openscad-mcp-v2`
+- Environment variables: `OPENSCAD_MCP_WORKSPACE` = `~/openscad-designs`, `OPENSCAD_MCP_PRINTERS` = `a1,a1mini`
+
+Save and select Restart. The desktop app shares its MCP servers with Codex, so you can also add the server to `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.openscad]
+command = "npx"
+args = ["-y", "openscad-mcp-v2"]
+
+[mcp_servers.openscad.env]
+OPENSCAD_MCP_WORKSPACE = "~/openscad-designs"
+OPENSCAD_MCP_PRINTERS = "a1,a1mini"
+```
+
+</details>
+
+<details>
+<summary><b>OpenAI Codex (CLI, IDE extension)</b></summary>
 
 ```bash
 codex mcp add openscad \
@@ -139,16 +197,48 @@ codex mcp add openscad \
   -- npx -y openscad-mcp-v2
 ```
 
-Or by hand in `~/.codex/config.toml`:
+Or by hand in `~/.codex/config.toml` (or `.codex/config.toml` in a trusted project):
 
 ```toml
 [mcp_servers.openscad]
 command = "npx"
 args = ["-y", "openscad-mcp-v2"]
-env = { OPENSCAD_MCP_WORKSPACE = "~/openscad-designs", OPENSCAD_MCP_PRINTERS = "a1,a1mini" }
+
+[mcp_servers.openscad.env]
+OPENSCAD_MCP_WORKSPACE = "~/openscad-designs"
+OPENSCAD_MCP_PRINTERS = "a1,a1mini"
 ```
 
-#### VS Code (GitHub Copilot agent mode)
+The ChatGPT desktop app reads the same configuration.
+
+</details>
+
+<details>
+<summary><b>Cursor</b></summary>
+
+`~/.cursor/mcp.json`, or `.cursor/mcp.json` in a project:
+
+```json
+{
+  "mcpServers": {
+    "openscad": {
+      "command": "npx",
+      "args": ["-y", "openscad-mcp-v2"],
+      "env": {
+        "OPENSCAD_MCP_WORKSPACE": "~/openscad-designs",
+        "OPENSCAD_MCP_PRINTERS": "a1,a1mini"
+      }
+    }
+  }
+}
+```
+
+Restart Cursor.
+
+</details>
+
+<details>
+<summary><b>VS Code (GitHub Copilot agent mode)</b></summary>
 
 `.vscode/mcp.json` in a project, or **MCP: Open User Configuration** from the command palette. The key is `servers`, not `mcpServers`:
 
@@ -168,9 +258,78 @@ env = { OPENSCAD_MCP_WORKSPACE = "~/openscad-designs", OPENSCAD_MCP_PRINTERS = "
 }
 ```
 
-#### Zed
+</details>
 
-In Zed's `settings.json` the key is `context_servers`:
+<details>
+<summary><b>Windsurf</b></summary>
+
+`~/.codeium/windsurf/mcp_config.json` (Cascade → MCP → View raw config):
+
+```json
+{
+  "mcpServers": {
+    "openscad": {
+      "command": "npx",
+      "args": ["-y", "openscad-mcp-v2"],
+      "env": {
+        "OPENSCAD_MCP_WORKSPACE": "~/openscad-designs",
+        "OPENSCAD_MCP_PRINTERS": "a1,a1mini"
+      }
+    }
+  }
+}
+```
+
+</details>
+
+<details>
+<summary><b>Cline</b></summary>
+
+MCP Servers → Configure MCP Servers opens `cline_mcp_settings.json`:
+
+```json
+{
+  "mcpServers": {
+    "openscad": {
+      "command": "npx",
+      "args": ["-y", "openscad-mcp-v2"],
+      "env": {
+        "OPENSCAD_MCP_WORKSPACE": "~/openscad-designs",
+        "OPENSCAD_MCP_PRINTERS": "a1,a1mini"
+      }
+    }
+  }
+}
+```
+
+</details>
+
+<details>
+<summary><b>Gemini CLI</b></summary>
+
+`~/.gemini/settings.json`, or `.gemini/settings.json` in a project:
+
+```json
+{
+  "mcpServers": {
+    "openscad": {
+      "command": "npx",
+      "args": ["-y", "openscad-mcp-v2"],
+      "env": {
+        "OPENSCAD_MCP_WORKSPACE": "~/openscad-designs",
+        "OPENSCAD_MCP_PRINTERS": "a1,a1mini"
+      }
+    }
+  }
+}
+```
+
+</details>
+
+<details>
+<summary><b>Zed</b></summary>
+
+Zed's `settings.json`; the key is `context_servers`:
 
 ```json
 {
@@ -187,9 +346,35 @@ In Zed's `settings.json` the key is `context_servers`:
 }
 ```
 
+</details>
+
+<details>
+<summary><b>Other MCP clients</b></summary>
+
+Most clients use the `mcpServers` format:
+
+```json
+{
+  "mcpServers": {
+    "openscad": {
+      "command": "npx",
+      "args": ["-y", "openscad-mcp-v2"],
+      "env": {
+        "OPENSCAD_MCP_WORKSPACE": "~/openscad-designs",
+        "OPENSCAD_MCP_PRINTERS": "a1,a1mini"
+      }
+    }
+  }
+}
+```
+
+Some call the key `servers` or `context_servers`; the fields inside are the same.
+
+</details>
+
 ### 3. Check the setup and ask for a part
 
-Ask the client to run `check_setup`: it reports the OpenSCAD version, the libraries it found, the workspace and the printer profiles, and says what is missing. Then describe a part, for example:
+Ask the client to run `check_setup`: it reports the OpenSCAD version, the libraries it found, the workspace and the printer profiles, and says what is missing. Versions after 1.0.0 print the same report in a terminal with `npx -y openscad-mcp-v2 --check` (exit code 1 when something is missing). Then describe a part, for example:
 
 > A cable clip for the edge of my desk, desk 25 mm thick, room for three USB-C cables. Open it in OpenSCAD.
 

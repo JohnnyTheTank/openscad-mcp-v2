@@ -1,5 +1,10 @@
 # Changelog — openscad-mcp-v2
 
+## Unreleased
+
+- `openscad-mcp-v2 --check` prints the setup report of `check_setup` in a terminal and exits with 1 when something is missing, so a setup script or coding agent can check the installation without an MCP client.
+- README: a prompt for a coding agent that sets everything up, the ChatGPT desktop app, and one collapsible setup block per client.
+
 ## 1.0.0 — 2026-12-01
 
 First release, on npm as `openscad-mcp-v2` and in the MCP Registry as `io.github.JohnnyTheTank/openscad-mcp-v2`. A local stdio server: the MCP client writes the OpenSCAD code, the server stores, validates, renders, versions and exports it. It calls no language model.

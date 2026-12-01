@@ -6,6 +6,7 @@ Local MCP server for OpenSCAD on `@modelcontextprotocol/server` v2, Zod 4 (`impo
 - `npm test` — unit tests plus integration tests through a real MCP client; OpenSCAD is replaced by `test/helpers/fake-openscad.mjs`. `test/integration/smoke.test.ts` runs against the installed OpenSCAD and is skipped without one.
 - `npm run typecheck`, `npm run lint`, `npm run format`, `npm run build`
 - `npx tsx scripts/call.ts <tool> '<json>' [--images <dir>]` — call one tool in-process with the real OpenSCAD (`--list` shows the tools).
+- `npx tsx src/index.ts --check` — the `check_setup` report without an MCP client, exit code 1 on problems (`src/cli.ts`; the README's setup prompt relies on it).
 
 ## Rules
 - SDK v2 APIs only: `registerTool/registerResource/registerPrompt`, `serveStdio`. Tools without arguments declare `inputSchema: z.object({})`.

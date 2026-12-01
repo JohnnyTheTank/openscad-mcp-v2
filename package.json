@@ -36,7 +36,8 @@
     "copilot",
     "codex",
     "gemini-cli",
-    "windsurf"
+    "windsurf",
+    "chatgpt"
   ],
   "mcpName": "io.github.JohnnyTheTank/openscad-mcp-v2",
   "engines": {

@@ -2,30 +2,18 @@
  * openscad-mcp-v2 — entry point.
  *
  *   openscad-mcp-v2            MCP server over stdio (this is what an MCP client starts)
+ *   openscad-mcp-v2 --check    setup report, exit code 1 when something is missing (src/cli.ts)
  */
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
+import { runCli } from "./cli.js";
 import { ConfigError, loadConfig } from "./config.js";
 import { createServer } from "./server.js";
 
 async function main() {
-  const args = process.argv.slice(2);
   const config = loadConfig();
-  if (args.includes("--version") || args.includes("-v")) {
-    console.log(config.version);
-    return;
-  }
-  if (args.includes("--help") || args.includes("-h")) {
-    console.log(`openscad-mcp-v2 ${config.version}
-
-Usage:
-  openscad-mcp-v2            Run the MCP server over stdio
-
-Environment:
-  OPENSCAD_PATH              OpenSCAD executable (default: auto-detect)
-  OPENSCAD_MCP_WORKSPACE     Folder for designs (default: ~/openscad-designs)
-  OPENSCAD_MCP_PRINTERS      Printer profiles, e.g. "a1,a1mini" or "voron:350x350x340"
-
-See https://github.com/JohnnyTheTank/openscad-mcp-v2`);
+  const code = await runCli(process.argv.slice(2), { config });
+  if (code !== undefined) {
+    process.exitCode = code;
     return;
   }
   const handle = serveStdio(() => createServer({ config }));
