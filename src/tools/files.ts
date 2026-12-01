@@ -16,7 +16,7 @@ import type { OpenScadLocation } from "../openscad/locate.js";
 import { ensureWorkspace, linkDesign, listDesigns } from "../workspace/designs.js";
 import { existingFile, FIND_MAX_DEPTH, FIND_MAX_FILES, findScadFiles } from "../workspace/files.js";
 import { isInside, stateDir } from "../workspace/paths.js";
-import { checkDesign, designName, externalNote } from "./designs.js";
+import { checkDesign, designName, externalNote, previewViewsArg } from "./designs.js";
 import { READ, result, safe, type ToolEnv, WRITE } from "./util.js";
 
 const DATA_NOTE =
@@ -149,13 +149,12 @@ export function registerFileTools(env: ToolEnv) {
         preview: z
           .boolean()
           .optional()
-          .describe(
-            "Attach an isometric image of the model when the code is valid. Default: true (server setting).",
-          ),
+          .describe("Attach an image of the model when the code is valid. Default: true (server setting)."),
+        views: previewViewsArg,
       }),
       annotations: WRITE,
     },
-    safe(async ({ path: file, name, description, preview }, ctx) => {
+    safe(async ({ path: file, name, description, preview, views }, ctx) => {
       await ensureWorkspace(config);
       const linked = await linkDesign(config, { path: file, name, description });
       const { slug, scad } = linked.paths;
@@ -177,7 +176,7 @@ export function registerFileTools(env: ToolEnv) {
         }
       }
 
-      const checked = await checkDesign(env, linked, ctx, preview ?? config.preview !== "never");
+      const checked = await checkDesign(env, linked, ctx, preview ?? config.preview !== "never", views);
       let parameters: DesignParameter[] = [];
       if (loc && checked.validation?.ok) {
         parameters = await readParameters(loc.bin, linked, config, ctx.mcpReq.signal);

@@ -83,6 +83,24 @@ describe("create_design", () => {
     expect(render?.args).toContain("--camera=0,0,0,55,0,25,0");
   });
 
+  it("attaches the sides asked for in `views`, each with its caption", async () => {
+    const r = await mcp.call("create_design", {
+      name: "plate",
+      code: "cube([10,20,30]);\n",
+      views: ["iso", "bottom", "iso"],
+    });
+    expect(r.images).toHaveLength(2);
+    expect(r.text).toContain("Images attached (iso, bottom; rendered geometry");
+    expect(r.text).toContain("bottom: looking up at the underside.");
+    const cameras = (await env.calls()).flatMap((c) => c.args.filter((a) => a.startsWith("--camera=")));
+    expect(cameras.sort()).toEqual(["--camera=0,0,0,180,0,0,0", "--camera=0,0,0,55,0,25,0"]);
+
+    const set = await mcp.call("set_parameters", { name: "plate", params: {}, views: ["top"] });
+    expect(set.isError).toBe(false);
+    const bad = await mcp.call("update_design", { name: "plate", code: "cube(1);\n", views: ["underneath"] });
+    expect(bad.isError).toBe(true);
+  });
+
   it("returns errors with source lines and no preview; the code is saved anyway", async () => {
     const code = "wall = 0.5;\nx = ;\n// FAKE:syntax\n";
     const r = await mcp.call("create_design", { name: "broken", code });

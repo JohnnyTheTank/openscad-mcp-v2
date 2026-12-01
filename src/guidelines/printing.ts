@@ -23,7 +23,8 @@ Printing is not part of this server. Hand the exported file path to the user or 
 - A photo or sketch from the user is a **reference to rebuild**. Find the main shapes (box, cylinder, plate), the features (holes, slots, ribs, mounting points) and the proportions between them. Use standard sizes where they are visible (M3–M8 screws, common wall thicknesses) and write every assumption as a comment next to the parameter.
 - An image returned by this server shows the **current model** as it will be exported and is for checking it. Look for: missing or floating parts, holes that do not go through, features on the wrong side, wrong proportions, thin walls, text that is mirrored or unreadable. Compare with the request, then fix the cause in the code.
 - A screenshot from the user of the model on their screen is also a check of the current model: find what they point at and change only that.
-- The automatic image is the isometric view from the front right. Features on the underside (magnet holes, recesses for feet, a stepped base) and parts behind taller ones are not in it: check them with \`render_views\` (\`bottom\`, \`top\`, \`iso_back\`).
+- The automatic image is the isometric view from the front right. Features on the underside (magnet holes, recesses for feet, a stepped base) and parts behind taller ones are not in it: ask for the sides you need right away with \`views\` on \`create_design\`, \`update_design\` or \`set_parameters\` (e.g. \`["iso", "bottom"]\`), or use \`render_views\`.
+- In rendered images, faces made by a subtracted body (holes, recesses, pockets) are yellow, the rest of the part is teal (default colour scheme). Cut faces of a section are orange.
 - Views follow the print orientation. For a part printed on its side, \`top\` shows its side profile and \`front\` its underside.
 
 ## Code structure
@@ -138,7 +139,7 @@ Metric screws (mm):
 
 ## Parts that fit or move together
 
-Lids, threads, gears, hinges and snap fits succeed or fail in the gap between two parts, and the outside views do not show it. Build the checks into the design as parameters and look at them without changing the file, through \`params\` on \`render_views\` and \`analyze_design\`:
+Lids, threads, gears, hinges and snap fits succeed or fail in the gap between two parts, and the outside views do not show it. Build an assembled pose and an overlap check into the design as parameters and look at them without changing the file, through \`params\` on \`render_views\` and \`analyze_design\`:
 
 \`\`\`scad
 // Peg in a socket: two parts printed side by side.
@@ -149,8 +150,8 @@ peg_diameter = 10;
 clearance = 0.2;
 
 /* [Checks] */
-// print: the print layout; assembled: in place; section: assembled and cut open at y = 0
-show = "print"; // [print, assembled, section]
+// print: the print layout; assembled: the parts in place
+show = "print"; // [print, assembled]
 // Only the overlap of the assembled parts: analyze_design reports "Empty" when they do not touch
 show_overlap = false;
 
@@ -167,16 +168,12 @@ module peg_in_place() translate([0, 0, 2]) peg();
 
 if (show_overlap) intersection() { socket(); peg_in_place(); }
 else if (show == "assembled") { socket(); peg_in_place(); }
-else if (show == "section") intersection() {
-  union() { socket(); peg_in_place(); }
-  translate([-50, 0, -1]) cube(100); // keeps y >= 0: the front half is cut away
-}
 else { translate([-10, 0, 0]) socket(); translate([20, 0, 0]) peg(); } // centred, 10 mm apart
 \`\`\`
 
 - Lay several parts out along X, 5 mm or more apart, the group centred on the origin. The automatic image then shows all of them; a part placed at +Y hides behind a taller one.
-- \`render_views\` with \`params: {show: "section"}\` and the \`front\` view shows the fit in the cut: lips in grooves, threads, pins in their holes, the gap all around.
-- \`analyze_design\` with \`params: {show_overlap: true}\` answers whether the parts collide: "Empty" means they do not touch, a size means they overlap there. For moving parts add a pose parameter (an angle) and check several poses, for example a hinge at 0°, 90° and its end stop.
+- \`render_views\` with \`section: {axis: "y", at: 0}\` and \`params: {show: "assembled"}\` cuts the assembly open: the \`front\` view shows the fit in profile, cut faces in orange: lips in grooves, threads, pins in their holes, the gap all around.
+- \`analyze_design\` with \`params: {show_overlap: true}\` answers whether the parts collide: "Empty" means they do not touch, "Touching only" means faces meet without overlapping (a lid resting on a rim), a size means they overlap there. For moving parts add a pose parameter (an angle) and check several poses, for example a hinge at 0°, 90° and its end stop.
 - The defaults stay the print layout (\`show = "print"\`, \`show_overlap = false\`): that is what gets exported.
 
 ## Recipes for common mechanisms

@@ -1,5 +1,5 @@
 /** What the tools ask OpenSCAD to do with a design: validate it and render images of it. */
-import { mkdir, mkdtemp, readFile, rename, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { Config } from "../config.js";
@@ -121,6 +121,8 @@ export interface RenderOutcome {
   report: Validation;
   images: RenderedView[];
   mode: RenderMode;
+  /** Something the result should say besides the console outcome. */
+  note?: string;
 }
 
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
@@ -330,6 +332,136 @@ export async function buildModel(
     }
     await rename(partial, opts.out);
     return { report: annotate(report, design), geometry, file: opts.out, bytes: size };
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+}
+
+/** A cutting plane: the side towards the matching view is removed, so that view looks at the cut. */
+export interface Section {
+  axis: "x" | "y" | "z";
+  /** Position of the plane in mm. */
+  at: number;
+}
+
+export const SECTION_COLOR = "orange";
+
+/** The view that looks straight at the cut face of a section. */
+export const SECTION_VIEW: Record<Section["axis"], ViewName> = { x: "right", y: "front", z: "top" };
+
+/** Half-space that keeps y ≥ at, x ≤ at or z ≤ at: the side away from the matching view. */
+export function sectionScad(section: Section, model = "model.stl"): string {
+  const h = 10000;
+  const at = section.at;
+  const corner = {
+    x: [at - 2 * h, -h, -h],
+    y: [-h, at, -h],
+    z: [-h, -h, at - 2 * h],
+  }[section.axis];
+  // With Manifold, faces keep the colour of the body they come from: the cut faces turn orange
+  // (verified with OpenSCAD 2026.10 in render mode), which makes walls and gaps easy to read.
+  return `intersection() {\n  import("${model}", convexity = 10);\n  color("${SECTION_COLOR}") translate([${corner.join(", ")}]) cube(${2 * h});\n}\n`;
+}
+
+/**
+ * Where the plane lies relative to the model's bounding box. A PNG of an empty intersection is a
+ * blank image with exit code 0 and no message (OpenSCAD 2026.10), so a miss is found here.
+ */
+export function sectionFit(
+  section: Section,
+  geometry: Pick<Geometry, "min" | "max">,
+): "misses" | "no-cut" | "cuts" {
+  const i = { x: 0, y: 1, z: 2 }[section.axis];
+  const lo = geometry.min[i]!;
+  const hi = geometry.max[i]!;
+  // y keeps y >= at; x and z keep the side below the plane.
+  if (section.axis === "y") return section.at >= hi ? "misses" : section.at <= lo ? "no-cut" : "cuts";
+  return section.at <= lo ? "misses" : section.at >= hi ? "no-cut" : "cuts";
+}
+
+/**
+ * Images of the design cut open at a plane. The design is fully rendered into a mesh first (with
+ * the parameter overrides), then that mesh is intersected with a half-space and rendered per view.
+ * Going through the mesh keeps `-D` overrides working, which a wrapper that includes the .scad file
+ * would lose: assignments in the included file would shadow them.
+ */
+export async function renderSection(
+  bin: string,
+  design: DesignRef,
+  config: Pick<Config, "renderTimeoutMs" | "previewTimeoutMs" | "imageSize" | "colorScheme">,
+  opts: { views: ViewName[]; section: Section; params?: Params; signal?: AbortSignal },
+): Promise<RenderOutcome> {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), "openscad-mcp-section-"));
+  try {
+    const built = await buildModel(bin, design, config, {
+      out: path.join(tmp, "model.stl"),
+      format: "stl",
+      params: opts.params,
+      signal: opts.signal,
+    });
+    if (!built.file || !built.geometry) return { report: built.report, images: [], mode: "render" };
+    const { axis, at } = opts.section;
+    const fit = sectionFit(opts.section, built.geometry);
+    const i = { x: 0, y: 1, z: 2 }[axis];
+    const extent = `the model spans ${axis} = ${built.geometry.min[i]} … ${built.geometry.max[i]} mm`;
+    if (fit === "misses") {
+      return {
+        report: {
+          ...built.report,
+          ok: false,
+          errors: [
+            {
+              severity: "error",
+              message: `The cutting plane ${axis} = ${at} mm leaves nothing of the model (${extent}). Choose a position inside that range.`,
+            },
+          ],
+        },
+        images: [],
+        mode: "render",
+      };
+    }
+    await writeFile(path.join(tmp, "section.scad"), sectionScad(opts.section));
+    await mkdir(design.paths.renders, { recursive: true });
+    const runs = await Promise.all(
+      opts.views.map(async (view) => {
+        const file = path.join(design.paths.renders, `section-${axis}-${view}.png`);
+        await rm(file, { force: true });
+        const run = await runOpenScad(bin, {
+          args: imageArgs({
+            file: "section.scad",
+            out: file,
+            view,
+            mode: "render",
+            size: config.imageSize,
+            colorScheme: config.colorScheme,
+          }),
+          cwd: tmp,
+          timeoutMs: config.renderTimeoutMs,
+          signal: opts.signal,
+        });
+        const report = toReport(run, config.renderTimeoutMs);
+        const png = report.ok ? await readFile(file).catch(() => undefined) : undefined;
+        const data = png?.subarray(0, 4).equals(PNG_MAGIC) ? png.toString("base64") : undefined;
+        if (report.ok && !data) {
+          report.ok = false;
+          report.errors.push({ severity: "error", message: `OpenSCAD wrote no image for the ${view} view.` });
+        }
+        return { view, file, report, data };
+      }),
+    );
+    const failed = runs.find((r) => !r.report.ok);
+    // The design's own console output (echo, warnings) comes from the full render.
+    const report: Validation = failed
+      ? { ...built.report, ok: false, errors: [...built.report.errors, ...failed.report.errors] }
+      : built.report;
+    return {
+      report,
+      images: runs.flatMap((r) => (r.data ? [{ view: r.view, file: r.file, data: r.data }] : [])),
+      mode: "render",
+      ...(fit === "no-cut"
+        ? { note: `The plane ${axis} = ${at} mm does not cut the model (${extent}): nothing was removed.` }
+        : {}),
+    };
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }

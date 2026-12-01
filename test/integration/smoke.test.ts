@@ -182,8 +182,16 @@ difference() {
     expect(created.text).toContain("OpenSCAD: OK (0 errors, 0 warnings).");
     const layout = await mcp.call("analyze_design", { name: "smoke-fit" });
     expect(layout.text).toContain("Size: 50 × 30 × 12 mm (X × Y × Z). Bounding box: X -25 … 25");
-    const section = await mcp.call("analyze_design", { name: "smoke-fit", params: { show: "section" } });
-    expect(section.text).toContain("Y 0 … 15");
+    const section = await mcp.call("render_views", {
+      name: "smoke-fit",
+      section: { axis: "y" },
+      params: { show: "assembled" },
+    });
+    expect(section.text).toContain("Cut open at y = 0 mm");
+    expect(section.text).toContain("OpenSCAD: OK");
+    expect(section.images).toHaveLength(2);
+    const missed = await mcp.call("render_views", { name: "smoke-fit", section: { axis: "z", at: -5 } });
+    expect(missed.text).toContain("leaves nothing of the model (the model spans z = 0 … 12 mm)");
     const overlap = await mcp.call("analyze_design", { name: "smoke-fit", params: { show_overlap: true } });
     expect(overlap.isError).toBe(false);
     expect(overlap.text).toContain("Empty: with these parameter overrides the model has no geometry.");
@@ -192,6 +200,13 @@ difference() {
       params: { show_overlap: true, clearance: -0.5 },
     });
     expect(tight.text).toContain("Size: 10 × 10 × 8 mm");
+    const views = await mcp.call("update_design", {
+      name: "smoke-fit",
+      edits: [{ old_string: "clearance = 0.2;", new_string: "clearance = 0.25;" }],
+      views: ["iso", "bottom"],
+    });
+    expect(views.text).toContain("Images attached (iso, bottom; rendered geometry");
+    expect(views.images).toHaveLength(2);
   });
 
   it("renders every BOSL2 snippet of the library notes as a valid solid", async () => {
