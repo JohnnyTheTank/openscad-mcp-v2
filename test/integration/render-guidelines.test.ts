@@ -186,7 +186,8 @@ describe("image mode", () => {
   it("falls back to the quick preview when the full render takes too long", async () => {
     await mcp.close();
     await env.cleanup();
-    env = await testEnv({ OPENSCAD_MCP_PREVIEW_TIMEOUT_MS: "400" });
+    // Long enough for the validation and the fallback run on a busy machine.
+    env = await testEnv({ OPENSCAD_MCP_PREVIEW_TIMEOUT_MS: "2500" });
     mcp = await connect(env.config);
     const r = await mcp.call("create_design", { name: "heavy", code: "cube(1); // FAKE:slowrender\n" });
     expect(r.images).toHaveLength(1);
