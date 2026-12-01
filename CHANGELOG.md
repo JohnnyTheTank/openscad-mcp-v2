@@ -1,5 +1,15 @@
 # Changelog — openscad-mcp-v2
 
+## Unreleased
+
+### Added
+
+- `measure_design` measures the rendered model along lines parallel to X, Y or Z and returns the solid and empty stretches with their lengths and coordinates in mm: wall thickness, the gap between two parts, hole and slot widths. Points are reported as solid, empty or on a surface. With `params` it measures a variant such as an assembled pose. The mesh is read in the server (binary STL, winding numbers), one OpenSCAD run per call.
+
+### Guidelines
+
+- Parts that fit or move together: measure the clearance in the assembled pose with `measure_design` instead of estimating it from an image; the hinge recipe names the line that shows the gaps between the knuckles (both checked against OpenSCAD in the smoke test).
+
 ## 1.1.0 — 2026-12-01
 
 ### Existing files

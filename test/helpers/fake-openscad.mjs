@@ -109,6 +109,9 @@ function run() {
       writeFileSync(out, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]));
     } else if (format === "3mf" || out.endsWith(".3mf")) {
       writeFileSync(out, Buffer.concat([Buffer.from("PK\u0003\u0004"), Buffer.from("fake 3mf")]));
+    } else if (format === "binstl") {
+      // A real binary STL of the bounding box, so measurements have something to measure.
+      writeFileSync(out, boxStl([0, 0, minZ], [size[0], size[1], minZ + size[2]]));
     } else {
       writeFileSync(out, Buffer.from("fake stl"));
     }
@@ -131,4 +134,29 @@ function run() {
   }
   say("   Top level object is a 3D object (manifold):");
   process.exit(0);
+}
+
+function boxStl(min, max) {
+  const [x0, y0, z0] = min;
+  const [x1, y1, z1] = max;
+  const quad = (a, b, c, d) => [
+    [a, b, c],
+    [a, c, d],
+  ];
+  const tris = [
+    ...quad([x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [x1, y0, z0]),
+    ...quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]),
+    ...quad([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]),
+    ...quad([x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]),
+    ...quad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]),
+    ...quad([x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]),
+  ];
+  const buf = Buffer.alloc(84 + tris.length * 50);
+  buf.writeUInt32LE(tris.length, 80);
+  tris.forEach((t, i) => {
+    t.flat().forEach((v, j) => {
+      buf.writeFloatLE(v, 84 + i * 50 + 12 + j * 4);
+    });
+  });
+  return buf;
 }

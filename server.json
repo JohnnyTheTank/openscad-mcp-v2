@@ -55,7 +55,7 @@
         },
         {
           "name": "OPENSCAD_MCP_RENDER_TIMEOUT_MS",
-          "description": "Limit for render_views, analyze_design and export_design in ms (default 300000)",
+          "description": "Limit for render_views, analyze_design, measure_design and export_design in ms (default 300000)",
           "isRequired": false
         },
         {

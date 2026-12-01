@@ -2,7 +2,8 @@
 import type { Geometry } from "../openscad/engine.js";
 import { checkFit, type FitResult, type PrinterProfile, parsePrinter } from "../printers.js";
 
-const mm = (n: number) => String(Math.round(n * 100) / 100);
+/** Millimetres rounded to 0.01, without trailing zeros. */
+export const mm = (n: number) => String(Math.round(n * 100) / 100);
 
 export interface GeometryReport {
   lines: string[];
