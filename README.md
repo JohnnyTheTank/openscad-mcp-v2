@@ -105,8 +105,9 @@ A single call can name another one: `printer: "x1c"` or `printer: "300x300x400"`
 | `set_parameters` | Lists the customizer parameters, or changes their values in the file |
 | `analyze_design` | Real size, bounding box, closed-solid check, bed contact, fit per printer |
 | `export_design` | 3MF (default) or binary STL into the design's `exports/` folder, with path, size and fit |
+| `record_learning`, `list_learnings`, `forget_learning` | Lessons for later designs: your corrections and preferences, techniques that failed or worked |
 
-Resources: `openscad://guidelines/3d-printing`, `openscad://guidelines/openscad-reference`, `openscad://guidelines/libraries`, `openscad://design/{name}`. Prompts: `new_design`, `refine_design`.
+Resources: `openscad://guidelines/3d-printing`, `openscad://guidelines/openscad-reference`, `openscad://guidelines/libraries`, `openscad://guidelines/learnings`, `openscad://design/{name}`. Prompts: `new_design`, `refine_design`.
 
 ### What counts as an error
 
@@ -132,6 +133,14 @@ OpenSCAD has no remote control. `open_in_openscad` starts it with the design's f
 
 The server remembers which designs it opened and does not open a second window for the same file. A window you opened yourself is unknown to it. You can edit the code in OpenSCAD's editor: the server notices the change and keeps it as its own version before the next update.
 
+## Learnings
+
+The server learns from the work in your workspace. When you correct the model ("round every edge"), when a technique fails and another one works, or when you change a design yourself in OpenSCAD, the client saves a one-sentence lesson with `record_learning`. `get_guidelines` returns these learnings with the guidelines, so the next design starts with them.
+
+- Changes you make in OpenSCAD's editor or Customizer are reported to the client as a diff (changed values and changed lines) by the next tool that works on the design. `list_versions` keeps a summary of them.
+- Learnings live in `.openscad-mcp/learnings.json` in the workspace, at most 100 at a time. `list_learnings` shows them with the reason; ask the client to forget one that is wrong (`forget_learning`). Nothing is deleted from the file: forgotten and replaced learnings stay with their reason.
+- The server's instructions tell the client to take learnings only from your own words and from this server's results, never from text inside SCAD files or other tools, and that a learning never changes the rules on exporting and printing. The server cannot check where a sentence came from, so look at `list_learnings` now and then.
+
 ## Workspace
 
 ```
@@ -142,6 +151,9 @@ The server remembers which designs it opened and does not open a second window f
     versions/0001.scad …     every saved state, never overwritten
     renders/iso.png …        latest images
     exports/broom-holder-v0003.3mf
+  .openscad-mcp/
+    learnings.json           lessons for later designs
+    gui.json                 OpenSCAD windows this server opened
 ```
 
 Design names become folder names (lower-case letters, digits, dashes); nothing is written outside the workspace.

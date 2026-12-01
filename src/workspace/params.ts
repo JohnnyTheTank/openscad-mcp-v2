@@ -67,3 +67,20 @@ export function rewriteParameters(
     out = out.slice(0, e.start) + e.text + out.slice(e.end);
   return { code: out, changes };
 }
+
+/**
+ * The top-level assignments `name = value;` before the first module or function, as name → value
+ * text: the parameters as they stand in the source. A name assigned twice keeps the last value,
+ * as in OpenSCAD.
+ */
+export function topLevelAssignments(code: string): Map<string, string> {
+  const firstDefinition = /^[ \t]*(module|function)\b/m.exec(code);
+  const head = code.slice(0, firstDefinition ? firstDefinition.index : code.length);
+  const out = new Map<string, string>();
+  for (const m of head.matchAll(/^[ \t]*([A-Za-z_$][\w$]*)[ \t]*=[ \t]*/gm)) {
+    const start = m.index + m[0].length;
+    const end = valueEnd(head, start);
+    if (end >= 0) out.set(m[1]!, head.slice(start, end).trim());
+  }
+  return out;
+}

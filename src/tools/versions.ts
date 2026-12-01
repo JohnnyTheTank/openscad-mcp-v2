@@ -3,6 +3,7 @@ import * as z from "zod/v4";
 import { UserError } from "../errors.js";
 import type { ParamValue } from "../openscad/args.js";
 import { type DesignParameter, formatParameter, readParameters } from "../openscad/engine.js";
+import { summarizeChanges } from "../workspace/changes.js";
 import { listVersions, readDesign, readVersion, saveDesign } from "../workspace/designs.js";
 import { rewriteParameters } from "../workspace/params.js";
 import { checkDesign, designName, externalNote } from "./designs.js";
@@ -38,7 +39,7 @@ export function registerVersionTools(env: ToolEnv) {
     {
       title: "List versions",
       description:
-        "OpenSCAD: lists the saved versions of a design, newest first, with time, origin (create, update, set-parameters, restore, external-edit), note and size. Every change through this server is a version; changes typed in OpenSCAD's editor are recorded as external-edit.",
+        "OpenSCAD: lists the saved versions of a design, newest first, with time, origin (create, update, set-parameters, restore, external-edit), note and size. Every change through this server is a version; changes typed in OpenSCAD's editor are recorded as external-edit, with the changed values and the number of other changed lines.",
       inputSchema: z.object({ name: designName }),
       annotations: READ,
     },
@@ -47,7 +48,7 @@ export function registerVersionTools(env: ToolEnv) {
       const versions = (await listVersions(design.paths)).reverse();
       const lines = versions.map((v) => {
         const what = v.source === "restore" && v.restored_from ? `restore of v${v.restored_from}` : v.source;
-        return `- v${v.version}${v.version === design.meta.version ? " (current)" : ""}  ${v.created_at.slice(0, 16).replace("T", " ")} UTC  ${what}, ${v.lines} lines${v.note ? ` — ${v.note}` : ""}`;
+        return `- v${v.version}${v.version === design.meta.version ? " (current)" : ""}  ${v.created_at.slice(0, 16).replace("T", " ")} UTC  ${what}, ${v.lines} lines${v.note ? ` — ${v.note}` : ""}${v.changes ? ` (${summarizeChanges(v.changes)})` : ""}`;
       });
       return result(
         [

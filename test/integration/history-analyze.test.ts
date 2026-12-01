@@ -41,7 +41,7 @@ describe("versions", () => {
     expect(r.text).toContain('Design "part": 3 versions.');
     const lines = r.text.split("\n").slice(1);
     expect(lines[0]).toMatch(
-      /^- v3 \(current\) .* external-edit, 11 lines — Changed outside the MCP server$/,
+      /^- v3 \(current\) .* external-edit, 11 lines — Changed outside the MCP server \(height: 12 → 10; 1 other changed line\)$/,
     );
     expect(lines[1]).toMatch(/^- v2 .* update, 10 lines — taller$/);
     expect(lines[2]).toMatch(/^- v1 .* create, 10 lines — A bracket$/);

@@ -16,6 +16,7 @@ import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promi
 import path from "node:path";
 import type { Config } from "../config.js";
 import { UserError } from "../errors.js";
+import { type CodeChanges, describeChanges } from "./changes.js";
 import { type DesignPaths, designPaths, versionLabel } from "./paths.js";
 
 export const MAX_CODE_BYTES = 1024 * 1024;
@@ -32,6 +33,8 @@ export interface VersionMeta {
   lines: number;
   /** For source "restore": the version whose code was brought back. */
   restored_from?: number;
+  /** For source "external-edit": what changed against the latest version before it. */
+  changes?: CodeChanges & { against_version: number };
 }
 
 export interface DesignMeta {
@@ -62,7 +65,7 @@ async function readJson<T>(file: string): Promise<T | undefined> {
 }
 
 /** Write to a temporary file in the same folder, then rename: readers never see half a file. */
-async function writeAtomic(file: string, content: string): Promise<void> {
+export async function writeAtomic(file: string, content: string): Promise<void> {
   const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.tmp`);
   await writeFile(tmp, content, "utf8");
   await rename(tmp, file);
@@ -70,8 +73,8 @@ async function writeAtomic(file: string, content: string): Promise<void> {
 
 const locks = new Map<string, Promise<unknown>>();
 
-/** Serializes writes per design, so two tool calls cannot interleave version numbers. */
-function locked<T>(key: string, fn: () => Promise<T>): Promise<T> {
+/** Serializes writes per key (a design's folder, a state file), so two tool calls cannot interleave. */
+export function locked<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const previous = locks.get(key) ?? Promise.resolve();
   const next = previous.then(fn, fn);
   const tail = next.catch(() => undefined);
@@ -120,7 +123,7 @@ async function writeVersion(
   paths: DesignPaths,
   version: number,
   code: string,
-  extra: Pick<VersionMeta, "source" | "note" | "restored_from">,
+  extra: Pick<VersionMeta, "source" | "note" | "restored_from" | "changes">,
 ): Promise<VersionMeta> {
   await mkdir(paths.versions, { recursive: true });
   const meta: VersionMeta = {
@@ -129,6 +132,7 @@ async function writeVersion(
     source: extra.source,
     ...(extra.note ? { note: extra.note } : {}),
     ...(extra.restored_from ? { restored_from: extra.restored_from } : {}),
+    ...(extra.changes ? { changes: extra.changes } : {}),
     sha256: sha256(code),
     bytes: Buffer.byteLength(code, "utf8"),
     lines: lineCount(code),
@@ -169,6 +173,20 @@ export async function readVersion(
   return { meta, code };
 }
 
+/** What the file on disk changed against a saved version. Keeping the file as a version never depends on it. */
+async function changesSince(
+  paths: DesignPaths,
+  version: number,
+  code: string,
+): Promise<VersionMeta["changes"]> {
+  try {
+    const before = await readFile(path.join(paths.versions, `${versionLabel(version)}.scad`), "utf8");
+    return { against_version: version, ...describeChanges(before, code) };
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Loads a design and brings its history up to date: a .scad file that differs from the latest
  * version (edited in OpenSCAD's editor, or a folder made by hand) is saved as a new version.
@@ -199,6 +217,7 @@ async function load(
     external = await writeVersion(paths, meta.version + 1, code, {
       source: "external-edit",
       note: latest ? "Changed outside the MCP server" : "Imported from an existing file",
+      changes: latest ? await changesSince(paths, latest.version, code) : undefined,
     });
     meta.version = external.version;
     meta.updated_at = external.created_at;
@@ -213,6 +232,18 @@ export function readDesign(
 ): Promise<Design & { external?: VersionMeta }> {
   const { dir } = designPaths(config, name);
   return locked(dir, () => load(config, name));
+}
+
+/**
+ * The current code as it is on disk, without bringing the history up to date. For plain reads
+ * (the design resource): a change typed in OpenSCAD stays unrecorded until a tool works on the
+ * design, and that tool's result then reports it.
+ */
+export async function readDesignCode(config: Pick<Config, "workspace">, name: string): Promise<string> {
+  const paths = designPaths(config, name);
+  const code = await readFile(paths.scad, "utf8").catch(() => undefined);
+  if (code === undefined) throw await notFound(config, paths.slug);
+  return code;
 }
 
 export interface SaveResult extends Design {

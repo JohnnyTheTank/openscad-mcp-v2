@@ -1,11 +1,12 @@
 /** The guideline topics, as text for both the resources and the get_guidelines tool. */
 import { getInfo } from "../openscad/info.js";
 import type { ToolEnv } from "../tools/util.js";
+import { activeLearnings, learningsGuidelines } from "../workspace/learnings.js";
 import { libraryGuidelines } from "./libraries.js";
 import { PRINTING_GUIDELINES } from "./printing.js";
 import { OPENSCAD_REFERENCE } from "./reference.js";
 
-export const TOPICS = ["3d-printing", "openscad-reference", "libraries"] as const;
+export const TOPICS = ["3d-printing", "openscad-reference", "libraries", "learnings"] as const;
 export type Topic = (typeof TOPICS)[number];
 
 export const TOPIC_INFO: Record<Topic, { title: string; description: string }> = {
@@ -23,6 +24,11 @@ export const TOPIC_INFO: Record<Topic, { title: string; description: string }> =
     description:
       "The OpenSCAD libraries installed on this machine (BOSL2, NopSCADlib, MCAD …) and how to use them.",
   },
+  learnings: {
+    title: "Learnings",
+    description:
+      "Lessons from earlier work in this workspace: the user's corrections and preferences, techniques that failed or worked.",
+  },
 };
 
 export const guidelineUri = (topic: Topic) => `openscad://guidelines/${topic}`;
@@ -30,6 +36,13 @@ export const guidelineUri = (topic: Topic) => `openscad://guidelines/${topic}`;
 export async function guidelineText(env: ToolEnv, topic: Topic, signal?: AbortSignal): Promise<string> {
   if (topic === "3d-printing") return PRINTING_GUIDELINES;
   if (topic === "openscad-reference") return OPENSCAD_REFERENCE;
+  if (topic === "learnings") {
+    try {
+      return learningsGuidelines(await activeLearnings(env.config));
+    } catch (e) {
+      return `# Learnings from earlier work in this workspace\n\nNot readable: ${(e as Error).message}`;
+    }
+  }
   try {
     const { bin } = await env.openscad();
     const info = await getInfo(bin, signal);

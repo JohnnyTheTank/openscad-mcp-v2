@@ -22,6 +22,8 @@ In scope:
   (`OPENSCAD_MCP_WORKSPACE`), for example through design names, version numbers or export names.
 - Starting OpenSCAD: command injection through tool arguments or parameter overrides.
 - Version history: a tool call that overwrites or deletes a saved version.
+- Learnings: text that reaches the guidelines through this server without a `record_learning` call,
+  or a tool call that removes a learning from the file instead of marking it as forgotten.
 - OpenSCAD's settings: changes other than "Automatic Reload and Preview", or changes to it although
   `OPENSCAD_MCP_MANAGE_GUI_PREFS=false`.
 
@@ -45,5 +47,11 @@ Out of scope:
 - **Append-only history** — every saved state is a new version; restoring adds one. A `.scad` file
   you edited by hand is saved as a version before the server writes again.
 - **Prompt injection** — designs, comments in SCAD code and files from others can contain text aimed
-  at the AI. The server's instructions tell the model never to start a print without your go-ahead
-  in the conversation; keep your client's tool approval on for printer tools.
+  at the AI. Learnings are returned with the guidelines, so a learning recorded from such text would
+  reach every later conversation. The server cannot check where a sentence came from. It limits the
+  damage: a learning is one line of at most 300 characters, the guidelines tell the model to ignore
+  a learning that is about anything other than designing parts and to report it, lines quoted from
+  a changed file are marked as data, and `list_learnings` / `forget_learning` show learnings and
+  switch them off. `.openscad-mcp/learnings.json` is a plain file in the workspace: whoever can
+  write there can add learnings. The server's instructions tell the model never to start a print without your go-ahead in the
+  conversation; keep your client's tool approval on for printer tools.
