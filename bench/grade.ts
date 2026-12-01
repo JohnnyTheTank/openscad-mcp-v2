@@ -11,16 +11,24 @@ import path from "node:path";
 import type { Config } from "../src/config.js";
 import { buildModel, type Geometry, parseSummary, readParameters } from "../src/openscad/engine.js";
 import { runOpenScad } from "../src/openscad/run.js";
+import { flatAxis, isEmptyModel } from "../src/tools/analyze.js";
 import { describeGeometry } from "../src/tools/geometry.js";
 import { readDesign } from "../src/workspace/designs.js";
 import { topLevelAssignments } from "../src/workspace/params.js";
-import type { Range, Task, Vec3 } from "./tasks.js";
+import type { OverlapCheck, Range, Task, Vec3 } from "./tasks.js";
 
 export interface ProbeResult {
   label: string;
   at: Vec3;
   expect: "solid" | "empty";
   actual: "solid" | "empty" | "error";
+}
+
+export interface OverlapResult {
+  label: string;
+  /** "touching": faces meet without a volume; "error": the variant did not render. */
+  actual: "none" | "touching" | "overlap" | "error";
+  detail: string;
 }
 
 /** What a full render tells about the final design. Plain data, so `evaluate` stays pure. */
@@ -35,6 +43,7 @@ export interface DesignFacts {
   parameterCount: number;
   assignments: Record<string, string>;
   probes: ProbeResult[];
+  overlaps: OverlapResult[];
 }
 
 export interface CheckResult {
@@ -136,6 +145,16 @@ export function evaluate(task: Task, facts: DesignFacts | undefined, toolsByTurn
     );
   }
 
+  for (const [n, o] of (c.overlaps ?? []).entries()) {
+    const r = facts?.overlaps.find((x) => x.label === o.label);
+    add(
+      `overlap_${n}`,
+      `${o.expect === "none" ? "no overlap" : "overlap"} with ${JSON.stringify(o.params)}: ${o.label}`,
+      r?.actual === o.expect,
+      r ? `${r.actual}${r.detail ? ` (${r.detail})` : ""}` : "not run",
+    );
+  }
+
   for (const [n, t] of (c.tools ?? []).entries()) {
     const used = toolsByTurn[t.turn] ?? [];
     add(`tool_${n}`, t.label, used.includes(t.tool), used.join(", ") || "no tools in that turn");
@@ -165,6 +184,7 @@ export async function collectFacts(
       parameterCount: params.length,
       assignments,
       probes: [],
+      overlaps: [],
     };
     if (built.geometry) {
       const geo = describeGeometry(built.geometry, config.printers, design.code);
@@ -175,11 +195,34 @@ export async function collectFacts(
       for (const [i, p] of (task.checks.probes ?? []).entries()) {
         facts.probes.push({ ...p, actual: await probe(bin, tmp, i, p.at, config.previewTimeoutMs) });
       }
+      for (const [i, o] of (task.checks.overlaps ?? []).entries()) {
+        facts.overlaps.push(await overlap(bin, design, config, path.join(tmp, `overlap-${i}.stl`), o));
+      }
     }
     return facts;
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }
+}
+
+async function overlap(
+  bin: string,
+  design: Awaited<ReturnType<typeof readDesign>>,
+  config: Config,
+  out: string,
+  check: OverlapCheck,
+): Promise<OverlapResult> {
+  const built = await buildModel(bin, design, config, { out, format: "stl", params: check.params });
+  if (isEmptyModel(built.report)) return { label: check.label, actual: "none", detail: "" };
+  if (!built.geometry) {
+    return { label: check.label, actual: "error", detail: built.report.errors[0]?.message ?? "" };
+  }
+  const size = built.geometry.size.map(mm).join(" × ");
+  return {
+    label: check.label,
+    actual: flatAxis(built.geometry.size) ? "touching" : "overlap",
+    detail: `${size} mm`,
+  };
 }
 
 async function probe(bin: string, dir: string, i: number, at: Vec3, timeoutMs: number) {

@@ -41,6 +41,8 @@ const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.l
 
 export interface TaskSummary {
   task: string;
+  /** Results of different task versions are not comparable. */
+  version: number;
   runs: number;
   score: number;
   scoreMin: number;
@@ -68,6 +70,7 @@ export function summarize(results: RunResult[]): TaskSummary[] {
     for (const r of rs) for (const c of r.checks) if (!c.pass) failing[c.label] = (failing[c.label] ?? 0) + 1;
     return {
       task,
+      version: Math.max(...rs.map((r) => r.taskVersion ?? 1)),
       runs: rs.length,
       score: mean(scores),
       scoreMin: Math.min(...scores),
@@ -107,10 +110,15 @@ export function markdown(file: BenchFile, baseline?: BenchFile): string {
     `| Task | Score | Range | Checks | Judge | Steps | Tool errors | SCAD failures | $ | min |${base ? " Δ Score |" : ""}`,
     `|---|---|---|---|---|---|---|---|---|---|${base ? "---|" : ""}`,
   ];
-  for (const s of cur) {
+  const comparable = (s: TaskSummary) => {
     const b = base?.get(s.task);
+    return b && b.version === s.version ? b : undefined;
+  };
+  for (const s of cur) {
+    const b = comparable(s);
+    const other = base?.get(s.task);
     lines.push(
-      `| ${s.task} | ${pct(s.score)} | ${pct(s.scoreMin)}–${pct(s.scoreMax)} | ${pct(s.checkScore)} | ${s.judgeScore !== undefined ? pct(s.judgeScore) : "–"} | ${s.steps.toFixed(1)} | ${s.toolErrors.toFixed(1)} | ${s.openscadFailures.toFixed(1)} | ${s.costUsd !== undefined ? s.costUsd.toFixed(2) : "?"} | ${s.minutes.toFixed(1)} |${base ? ` ${b ? signed((s.score - b.score) * 100) : "new"} |` : ""}`,
+      `| ${s.task} | ${pct(s.score)} | ${pct(s.scoreMin)}–${pct(s.scoreMax)} | ${pct(s.checkScore)} | ${s.judgeScore !== undefined ? pct(s.judgeScore) : "–"} | ${s.steps.toFixed(1)} | ${s.toolErrors.toFixed(1)} | ${s.openscadFailures.toFixed(1)} | ${s.costUsd !== undefined ? s.costUsd.toFixed(2) : "?"} | ${s.minutes.toFixed(1)} |${base ? ` ${b ? signed((s.score - b.score) * 100) : other ? `v${other.version} → v${s.version}` : "new"} |` : ""}`,
     );
   }
   const o = overall(cur);
@@ -118,11 +126,23 @@ export function markdown(file: BenchFile, baseline?: BenchFile): string {
     "",
     `**Overall score ${pct(o.score)}** (checks ${pct(o.checkScore)}), total cost $${o.costUsd.toFixed(2)}.`,
   );
-  if (baseline) {
-    const ob = overall(summarize(baseline.results));
-    lines.push(
-      `Baseline ${baseline.meta.date} (git ${baseline.meta.git}): ${pct(ob.score)} → Δ ${signed((o.score - ob.score) * 100)} points.`,
-    );
+  if (baseline && base) {
+    // Only tasks both runs share in the same version: other tasks would shift the mean.
+    const shared = cur.filter(comparable);
+    const head = `Baseline ${baseline.meta.date} (git ${baseline.meta.git})`;
+    if (shared.length === 0) {
+      lines.push(`${head}: no task in common in the same version.`);
+    } else {
+      const oc = overall(shared);
+      const ob = overall(shared.map((s) => base.get(s.task)!));
+      const which =
+        shared.length === cur.length && shared.length === base.size
+          ? ""
+          : ` on the ${shared.length} task${shared.length === 1 ? "" : "s"} both runs share (${shared.map((s) => s.task).join(", ")})`;
+      lines.push(
+        `${head}: ${pct(ob.score)} → ${pct(oc.score)}${which}, Δ ${signed((oc.score - ob.score) * 100)} points.`,
+      );
+    }
     if (!!baseline.meta.judgeModel !== !!m.judgeModel) {
       lines.push("Note: only one of the two runs was judged; compare the Checks column.");
     }

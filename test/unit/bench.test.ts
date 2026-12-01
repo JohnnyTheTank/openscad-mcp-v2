@@ -25,6 +25,10 @@ const task: Task = {
     minParameters: 2,
     probes: [{ at: [0, 0, 1], expect: "empty", label: "hole" }],
     params: [{ name: "height", equals: 5, label: "height is 5" }],
+    overlaps: [
+      { params: { show_overlap: true, angle: 180 }, expect: "none", label: "free when flat" },
+      { params: { show_overlap: true, angle: 200 }, expect: "overlap", label: "stops past flat" },
+    ],
     tools: [{ turn: 1, tool: "set_parameters", label: "used set_parameters" }],
   },
   rubric: ["a"],
@@ -41,6 +45,10 @@ const facts: DesignFacts = {
   parameterCount: 3,
   assignments: { part_height: "5", width: "10" },
   probes: [{ label: "hole", at: [0, 0, 1], expect: "empty", actual: "empty" }],
+  overlaps: [
+    { label: "free when flat", actual: "none", detail: "" },
+    { label: "stops past flat", actual: "overlap", detail: "40 × 8 × 2 mm" },
+  ],
 };
 
 const failed = (checks: ReturnType<typeof evaluate>) => checks.filter((c) => !c.pass).map((c) => c.id);
@@ -59,10 +67,28 @@ describe("bench grading", () => {
       printOrientation: undefined,
       assignments: { part_height: "6" },
       probes: [{ label: "hole", at: [0, 0, 1], expect: "empty", actual: "solid" }],
+      overlaps: [
+        // Faces that only touch would fuse in print: not "none".
+        { label: "free when flat", actual: "touching", detail: "40 × 0 × 3 mm" },
+        { label: "stops past flat", actual: "none", detail: "" },
+      ],
     };
     const checks = evaluate(task, bad, [["create_design"], ["update_design"]]);
     // An unchecked single object counts as closed: open meshes in booleans fail the render.
-    expect(failed(checks)).toEqual(["on_bed", "orientation", "bbox_x", "probe_0", "param_0", "tool_0"]);
+    expect(failed(checks)).toEqual([
+      "on_bed",
+      "orientation",
+      "bbox_x",
+      "probe_0",
+      "param_0",
+      "overlap_0",
+      "overlap_1",
+      "tool_0",
+    ]);
+    expect(checks.find((c) => c.id === "overlap_0")).toMatchObject({
+      label: 'no overlap with {"show_overlap":true,"angle":180}: free when flat',
+      detail: "touching (40 × 0 × 3 mm)",
+    });
   });
 
   it("compares sorted sizes regardless of axis", () => {
@@ -184,7 +210,26 @@ describe("bench report", () => {
     const md = markdown(file([1, 1], "new"), file([0, 1], "old"));
     expect(md).toContain("| t | 100 |");
     expect(md).toContain("+50 |");
-    expect(md).toContain("50 → Δ +50 points");
+    expect(md).toContain("(git old): 50 → 100, Δ +50 points.");
+  });
+
+  it("compares only tasks both runs share in the same version", () => {
+    const other = (task: string, version: number, score: number): RunResult => ({
+      ...result(score, 1),
+      task,
+      taskVersion: version,
+    });
+    const cur = file([1], "new");
+    cur.results.push(other("hinge", 2, 1));
+    const old = file([0.5], "old");
+    old.results.push(other("hinge", 1, 0), other("jar", 1, 0));
+    const md = markdown(cur, old);
+    expect(md).toContain("| v1 → v2 |");
+    expect(md).toContain("(git old): 50 → 100 on the 1 task both runs share (t), Δ +50 points.");
+
+    const none = markdown(file([1], "a"), { ...old, results: [other("jar", 1, 0)] });
+    expect(none).toContain("| new |");
+    expect(none).toContain("(git old): no task in common in the same version.");
   });
 });
 

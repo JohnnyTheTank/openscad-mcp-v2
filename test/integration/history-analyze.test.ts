@@ -311,12 +311,15 @@ cube([width, 20, 10]);
         ["box", true],
         ["lid", true],
       ]);
-      const exports = (await env.calls()).filter((c) => c.args.includes("--summary-file"));
-      expect(exports.map((c) => c.args.join(" "))).toEqual([
-        expect.stringContaining('-D width=50 -D part="box"'),
-        expect.stringContaining('-D width=50 -D part="lid"'),
+      // The parts render in parallel, so the calls arrive in either order.
+      const exports = (await env.calls())
+        .filter((c) => c.args.includes("--summary-file"))
+        .map((c) => c.args.join(" "))
+        .sort();
+      expect(exports).toEqual([
+        expect.stringContaining('meta-data-title=part box -D width=50 -D part="box"'),
+        expect.stringContaining('meta-data-title=part lid -D width=50 -D part="lid"'),
       ]);
-      expect(exports[0]!.args).toContain("export-3mf/meta-data-title=part box");
     });
 
     it("names a part the code does not draw", async () => {
