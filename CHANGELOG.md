@@ -1,11 +1,15 @@
 # Changelog — openscad-mcp-v2
 
-## Unreleased
+## 1.2.0 — 2026-12-01
 
 ### Added
 
 - `measure_design` measures the rendered model along lines parallel to X, Y or Z and returns the solid and empty stretches with their lengths and coordinates in mm: wall thickness, the gap between two parts, hole and slot widths. Points are reported as solid, empty or on a surface. With `params` it measures a variant such as an assembled pose. The mesh is read in the server (binary STL, winding numbers), one OpenSCAD run per call.
 - `export_design` with `parts: true` writes one file per part, such as box and lid, so a single part can be printed again. The parts come from the design's string parameter `part` (`part = "all"; // [all, box, lid]`): every value except the layout (`all`, `print`, `layout`, `assembled`, `assembly`) is rendered alone, with its own size, printer fit and checks.
+
+### Setup
+
+- Claude Desktop installs the server in one click: every release from 1.2.0 on carries `openscad-mcp-v2-X.Y.Z.mcpb`, a bundle that runs on Claude Desktop's own Node.js. Its settings are the design folder, the printers and, when it is not found on its own, the OpenSCAD executable.
 
 ### Guidelines
 
@@ -16,6 +20,8 @@
 
 - Benchmark: task checks can render parameter overrides and expect no overlap or an overlap (`overlaps`). The hinge task is version 2: the stop and the gap are checked by overlap renders through the parameters `open_angle` and `show_overlap`, which the follow-up request names, instead of by the judge, who could see neither from outside views.
 - Benchmark reports compare a task only with the same task version, and the overall delta only over the tasks both runs share.
+- CI runs the smoke test against a real OpenSCAD: the pinned development snapshot 2026.10.11 as an AppImage on Linux, checked by its SHA-256.
+- No mesh cache: a full render takes 0.1–3 s against minutes of model time per request, measured with the benchmark. CLAUDE.md records how one would work.
 
 ## 1.1.0 — 2026-12-01
 
