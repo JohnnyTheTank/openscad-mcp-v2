@@ -1,0 +1,65 @@
+{
+  "$schema": "https://raw.githubusercontent.com/modelcontextprotocol/mcpb/main/schemas/mcpb-manifest-v0.4.schema.json",
+  "manifest_version": "0.4",
+  "name": "openscad-mcp-v2",
+  "display_name": "OpenSCAD MCP V2",
+  "version": "1.1.0",
+  "description": "Describe a part, get checked parametric OpenSCAD code and a 3MF/STL to print.",
+  "long_description": "A local MCP server for [OpenSCAD](https://openscad.org). Claude writes the OpenSCAD code for the part you describe; this server checks it with OpenSCAD, renders images so Claude can see what it built and fix it, shows the part live in your OpenSCAD window, keeps every version and exports a 3MF or STL for your slicer. It checks the size against your printers' build volumes.\n\nNeeds OpenSCAD on this computer: a development snapshot (2024 or newer), not the 2021.01 release. macOS: `brew install --cask openscad@snapshot`; Windows and Linux: https://openscad.org/downloads.html#snapshots. The server calls no language model and needs no API key.",
+  "author": {
+    "name": "Jonathan Hornung",
+    "url": "https://github.com/JohnnyTheTank"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/JohnnyTheTank/openscad-mcp-v2"
+  },
+  "homepage": "https://github.com/JohnnyTheTank/openscad-mcp-v2#readme",
+  "documentation": "https://github.com/JohnnyTheTank/openscad-mcp-v2#readme",
+  "support": "https://github.com/JohnnyTheTank/openscad-mcp-v2/issues",
+  "icon": "icon.png",
+  "license": "MIT",
+  "keywords": ["openscad", "cad", "3d-printing", "3mf", "stl", "parametric", "slicer", "bambu-lab", "prusa"],
+  "server": {
+    "type": "node",
+    "entry_point": "dist/index.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/dist/index.js"],
+      "env": {
+        "OPENSCAD_MCP_WORKSPACE": "${user_config.workspace}",
+        "OPENSCAD_MCP_PRINTERS": "${user_config.printers}",
+        "OPENSCAD_PATH": "${user_config.openscad_path}"
+      }
+    }
+  },
+  "user_config": {
+    "workspace": {
+      "type": "directory",
+      "title": "Design folder",
+      "description": "Folder with one sub-folder per design (SCAD code, versions, images, exports). Empty: ~/openscad-designs.",
+      "default": "",
+      "required": false
+    },
+    "printers": {
+      "type": "string",
+      "title": "Printers",
+      "description": "Comma-separated printer profiles for the fit check, the first is the default. Built in: a1mini, a1, p1p, p1s, x1c, x1e, h2s, h2d (Bambu Lab), mk4, mini (Prusa), ender3 (Creality). Your own: name:WIDTHxDEPTHxHEIGHT in mm, e.g. voron:350x350x340. Empty: a generic 256 mm printer.",
+      "default": "",
+      "required": false
+    },
+    "openscad_path": {
+      "type": "file",
+      "title": "OpenSCAD executable",
+      "description": "Only needed when OpenSCAD is not found on its own (check_setup tells you). macOS: OpenSCAD.app/Contents/MacOS/OpenSCAD; Windows: openscad.com; Linux: the AppImage or the openscad binary.",
+      "default": "",
+      "required": false
+    }
+  },
+  "compatibility": {
+    "platforms": ["darwin", "win32", "linux"],
+    "runtimes": {
+      "node": ">=22.0.0"
+    }
+  }
+}

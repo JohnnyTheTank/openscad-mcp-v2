@@ -61,7 +61,16 @@ You open the 3MF in Bambu Studio, OrcaSlicer or PrusaSlicer and print it.
 
 ## Quickstart
 
-You need **Node.js 22** or newer and **OpenSCAD**. Set them up by hand (steps 1 to 3 below), or let a coding agent do it.
+You need **OpenSCAD** in every case. **Claude Desktop** installs the server in one click from a bundle and needs nothing else. Other clients need **Node.js 22** or newer: set them up by hand (steps 1 to 3 below), or let a coding agent do it.
+
+### Claude Desktop: one-click install
+
+1. Install OpenSCAD, the development snapshot: [step 1](#1-install-openscad-the-development-snapshot-not-202101).
+2. Download `openscad-mcp-v2-<version>.mcpb` from the [latest release](https://github.com/JohnnyTheTank/openscad-mcp-v2/releases/latest) (releases from 1.2.0 on carry it).
+3. Open the file: double-click it, drag it onto the Claude Desktop window, or install it under Settings → Extensions. Claude Desktop shows three optional settings: the design folder, your [printers](#printer-profiles) (for example `a1,a1mini`) and the OpenSCAD executable, which is only needed when it is not found on its own.
+4. Ask in a new chat: *"Run check_setup, then design a wall hook for a 28 mm broom handle."*
+
+Claude Desktop runs the bundle with its own Node.js. To update, install the `.mcpb` of the newer release. The other [settings](#configuration) keep their defaults in the bundle; for those, use the JSON configuration in [step 2](#2-add-the-server-to-your-client) instead.
 
 ### Let your coding agent set it up
 
@@ -130,7 +139,7 @@ Your client needs to start local (stdio) MCP servers, so ChatGPT works in the de
 <details>
 <summary><b>Claude Desktop</b></summary>
 
-Settings → Developer → Edit Config opens `claude_desktop_config.json`. Add:
+The [one-click bundle](#claude-desktop-one-click-install) is the easier way. By hand: Settings → Developer → Edit Config opens `claude_desktop_config.json`. Add:
 
 ```json
 {
@@ -513,6 +522,7 @@ git clone https://github.com/JohnnyTheTank/openscad-mcp-v2.git
 cd openscad-mcp-v2
 npm install
 npm run build
+npm run bundle       # optional: build/openscad-mcp-v2-<version>.mcpb for Claude Desktop
 ```
 
 ```bash

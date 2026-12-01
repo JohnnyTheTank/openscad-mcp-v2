@@ -53,6 +53,7 @@
   ],
   "scripts": {
     "build": "tsup",
+    "bundle": "tsx scripts/bundle.ts",
     "dev": "tsx src/index.ts",
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit",

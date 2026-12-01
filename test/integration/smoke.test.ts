@@ -9,7 +9,13 @@ import { getInfo } from "../../src/openscad/info.js";
 import { locateOpenScad } from "../../src/openscad/locate.js";
 import { type Connected, connect, type TestEnv, testEnv } from "../helpers.js";
 
-const real = await locateOpenScad(process.env.OPENSCAD_PATH || undefined).catch(() => undefined);
+const located = await locateOpenScad(process.env.OPENSCAD_PATH || undefined).catch((e: Error) => e);
+const real = located instanceof Error ? undefined : located;
+// CI sets OPENSCAD_SMOKE_REQUIRED: a broken installation must fail there, not skip the suite.
+if (process.env.OPENSCAD_SMOKE_REQUIRED && !real) {
+  const why = located instanceof Error ? located.message : "no executable";
+  throw new Error(`OPENSCAD_SMOKE_REQUIRED is set, but OpenSCAD was not found: ${why}`);
+}
 
 const BRACKET = `// === MAIN PARAMETERS ===
 width = 40;   // Width (mm)
