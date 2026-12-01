@@ -23,6 +23,8 @@ Printing is not part of this server. Hand the exported file path to the user or 
 - A photo or sketch from the user is a **reference to rebuild**. Find the main shapes (box, cylinder, plate), the features (holes, slots, ribs, mounting points) and the proportions between them. Use standard sizes where they are visible (M3–M8 screws, common wall thicknesses) and write every assumption as a comment next to the parameter.
 - An image returned by this server shows the **current model** as it will be exported and is for checking it. Look for: missing or floating parts, holes that do not go through, features on the wrong side, wrong proportions, thin walls, text that is mirrored or unreadable. Compare with the request, then fix the cause in the code.
 - A screenshot from the user of the model on their screen is also a check of the current model: find what they point at and change only that.
+- The automatic image is the isometric view from the front right. Features on the underside (magnet holes, recesses for feet, a stepped base) and parts behind taller ones are not in it: check them with \`render_views\` (\`bottom\`, \`top\`, \`iso_back\`).
+- Views follow the print orientation. For a part printed on its side, \`top\` shows its side profile and \`front\` its underside.
 
 ## Code structure
 
@@ -122,6 +124,7 @@ Metric screws (mm):
 
 | Size | Clearance hole | Countersunk head ⌀ (90°, DIN 7991) | Socket head ⌀ × height (DIN 912) | Hex nut across flats × height | Tap or self-threading hole |
 |---|---|---|---|---|---|
+| M2.5 | 2.9 | 5.0 | 4.5 × 2.5 | 5 × 2 | 2.1 |
 | M3 | 3.4 | 6.0 | 5.5 × 3 | 5.5 × 2.4 | 2.5 |
 | M4 | 4.5 | 8.0 | 7 × 4 | 7 × 3.2 | 3.3 |
 | M5 | 5.5 | 10.0 | 8.5 × 5 | 8 × 4.7 | 4.2 |
@@ -132,6 +135,55 @@ Metric screws (mm):
 - Nut trap: across-flats + 0.2–0.3 mm, as a hexagon (\`cylinder(d = across_flats / cos(30), $fn = 6)\`).
 - Wood and chipboard screws for wall mounting: head ⌀ is about twice the screw ⌀ (4 mm screw: 8 mm head). Wall plugs need the wall, not the part, so only the clearance hole and countersink matter.
 - Heat-set inserts: hole about 0.4–0.5 mm smaller than the insert's outer ⌀, and 1 mm deeper than the insert.
+
+## Parts that fit or move together
+
+Lids, threads, gears, hinges and snap fits succeed or fail in the gap between two parts, and the outside views do not show it. Build the checks into the design as parameters and look at them without changing the file, through \`params\` on \`render_views\` and \`analyze_design\`:
+
+\`\`\`scad
+// Peg in a socket: two parts printed side by side.
+
+// Diameter of the peg (mm)
+peg_diameter = 10;
+// Clearance between peg and socket, per side (mm)
+clearance = 0.2;
+
+/* [Checks] */
+// print: the print layout; assembled: in place; section: assembled and cut open at y = 0
+show = "print"; // [print, assembled, section]
+// Only the overlap of the assembled parts: analyze_design reports "Empty" when they do not touch
+show_overlap = false;
+
+$fn = $preview ? 32 : 64;
+
+// PRINT ORIENTATION: both parts flat on the bed, side by side along X; no supports.
+
+module socket() difference() {
+  translate([-15, -15, 0]) cube([30, 30, 10]);
+  translate([0, 0, 2]) cylinder(d = peg_diameter + 2 * clearance, h = 10);
+}
+module peg() cylinder(d = peg_diameter, h = 12);
+module peg_in_place() translate([0, 0, 2]) peg();
+
+if (show_overlap) intersection() { socket(); peg_in_place(); }
+else if (show == "assembled") { socket(); peg_in_place(); }
+else if (show == "section") intersection() {
+  union() { socket(); peg_in_place(); }
+  translate([-50, 0, -1]) cube(100); // keeps y >= 0: the front half is cut away
+}
+else { translate([-10, 0, 0]) socket(); translate([20, 0, 0]) peg(); } // centred, 10 mm apart
+\`\`\`
+
+- Lay several parts out along X, 5 mm or more apart, the group centred on the origin. The automatic image then shows all of them; a part placed at +Y hides behind a taller one.
+- \`render_views\` with \`params: {show: "section"}\` and the \`front\` view shows the fit in the cut: lips in grooves, threads, pins in their holes, the gap all around.
+- \`analyze_design\` with \`params: {show_overlap: true}\` answers whether the parts collide: "Empty" means they do not touch, a size means they overlap there. For moving parts add a pose parameter (an angle) and check several poses, for example a hinge at 0°, 90° and its end stop.
+- The defaults stay the print layout (\`show = "print"\`, \`show_overlap = false\`): that is what gets exported.
+
+## Recipes for common mechanisms
+
+- **Snap-fit lid**: a lip on the lid, 1.2–1.6 mm thick, goes inside the wall with 0.2 mm clearance per side. A 0.5 mm bead with 45° flanks along the lip clicks into a 0.6 mm groove with 45° flanks in the wall, 2–3 mm below the rim. The 45° flanks print without supports and let the lid come off again.
+- **Print-in-place hinge**: knuckles alternate between the two leaves along the axis, with a 0.4 mm gap everywhere: between the knuckles, around the pin, and between each leaf and the other leaf's knuckles. Instead of a cylindrical pin, give one leaf's knuckles 45° cones that sit in cone-shaped sockets of the neighbouring knuckles; move each socket back by gap × √2 along the axis, so the gap is the same across the cone faces. A stop is a block on one leaf that meets a face of the other at the end angle; check it with a pose parameter and the overlap check.
+- **Enclosure for a circuit board**: standoffs at the mounting holes (M2.5 self-tapping: 2.1 mm hole in a 5–6 mm standoff). Connectors stick out 1–2 mm past the board edge, so plan how the board goes in: tilted, connectors first, or with cut-outs that reach the rim as open slots. Make openings 0.5 mm larger than the connector on each side.
 
 ## Common mistakes to check for in the images
 

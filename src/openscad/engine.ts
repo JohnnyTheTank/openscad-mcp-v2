@@ -243,8 +243,13 @@ export interface Geometry {
   max: [number, number, number];
   facets?: number;
   vertices?: number;
-  /** OpenSCAD built one closed (manifold) solid. False for open or self-touching meshes. */
-  closed: boolean;
+  /**
+   * true: the boolean engine (Manifold) built a closed solid. undefined: the model is a single
+   * object that never went through a boolean operation, so OpenSCAD did not check it (verified with
+   * 2026.10: even a lone `cube(10)` comes back without the "simple" flag). An open mesh inside a
+   * boolean operation makes OpenSCAD print ERROR lines, which fail the run.
+   */
+  closed?: boolean;
 }
 
 export interface BuildOutcome {
@@ -272,8 +277,7 @@ export function parseSummary(text: string): Geometry | undefined {
       max: box.max,
       ...(typeof g.facets === "number" ? { facets: g.facets } : {}),
       ...(typeof g.vertices === "number" ? { vertices: g.vertices } : {}),
-      // Open meshes come back as a plain polygon soup without the "simple" flag.
-      closed: g.simple === true,
+      ...(g.simple === true ? { closed: true } : {}),
     };
   } catch {
     return undefined;

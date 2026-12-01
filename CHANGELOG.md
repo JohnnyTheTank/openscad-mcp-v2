@@ -9,6 +9,26 @@
 - When the linked file is the one open in a running OpenSCAD, `open_in_openscad` brings that window forward instead of opening a second one.
 - An existing file keeps its permissions when the server writes it.
 
+### Added
+
+- `openscad-mcp-v2 --check` prints the setup report of `check_setup` in a terminal and exits with 1 when something is missing, so a setup script or coding agent can check the installation without an MCP client.
+- README: a prompt for a coding agent that sets everything up, the ChatGPT desktop app, and one collapsible setup block per client.
+
+### Fixed
+
+- `analyze_design` and `export_design` no longer call a model that is a single object (a lone extrusion or primitive) "not a closed solid". OpenSCAD checks closedness only after a boolean operation; such a model is now reported as unchecked.
+- `analyze_design` with `params` reports a variant without geometry as "Empty" instead of a failed run. An overlap check (the intersection of two parts) that finds nothing is the answer "no collision", not an error.
+
+### Guidelines
+
+- Checking parts that fit or move together: print layout, assembled and cut-open views and an overlap check as parameters, looked at through `params` (tested pattern).
+- Recipes for snap-fit lids, print-in-place hinges and circuit-board enclosures; M2.5 in the screw table; how to see underside features and parts printed on their side.
+- BOSL2: printable 45° threads, `$slop` for internal threads and the thread phase (an internal thread centred like the rod meshes only at an odd number of pitches length difference; tested example with an overlap check), gears and the silent profile-shift mismatch between `spur_gear` and `ring_gear` (with a tested `planetary_gears()` example), knurling with textures.
+
+### Development
+
+- Benchmark (`npm run bench`): six complex parts with follow-up requests, solved by Claude through the server's tools (Claude Code headless via `claude -p`, or the Claude API), graded by a full render (size, closed solid, bed contact, parameters, render time, point probes, `set_parameters` use) and optionally rated from rendered views. Results can be compared against a baseline.
+
 ## 1.0.0 — 2026-12-01
 
 First release, on npm as `openscad-mcp-v2` and in the MCP Registry as `io.github.JohnnyTheTank/openscad-mcp-v2`. A local stdio server: the MCP client writes the OpenSCAD code, the server stores, validates, renders, versions and exports it. It calls no language model.

@@ -2,7 +2,10 @@
 import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { NOTES } from "../../src/guidelines/libraries.js";
+import { PRINTING_GUIDELINES } from "../../src/guidelines/printing.js";
 import { OPENSCAD_REFERENCE } from "../../src/guidelines/reference.js";
+import { getInfo } from "../../src/openscad/info.js";
 import { locateOpenScad } from "../../src/openscad/locate.js";
 import { type Connected, connect, type TestEnv, testEnv } from "../helpers.js";
 
@@ -168,5 +171,49 @@ difference() {
     });
     expect(await readFile(file, "utf8")).toContain("cube(plate * 2);");
     expect((await mcp.call("analyze_design", { name: "plate" })).text).toContain("Size: 60 × 30 × 8 mm");
+  });
+
+  it("renders the fit-check pattern of the guidelines in every mode", async () => {
+    const code = /## Parts that fit or move together\n[\s\S]*?```scad\n([\s\S]*?)```/.exec(
+      PRINTING_GUIDELINES,
+    )?.[1];
+    expect(code).toContain('show = "print";');
+    const created = await mcp.call("create_design", { name: "smoke fit", code: code!, preview: false });
+    expect(created.text).toContain("OpenSCAD: OK (0 errors, 0 warnings).");
+    const layout = await mcp.call("analyze_design", { name: "smoke-fit" });
+    expect(layout.text).toContain("Size: 50 × 30 × 12 mm (X × Y × Z). Bounding box: X -25 … 25");
+    const section = await mcp.call("analyze_design", { name: "smoke-fit", params: { show: "section" } });
+    expect(section.text).toContain("Y 0 … 15");
+    const overlap = await mcp.call("analyze_design", { name: "smoke-fit", params: { show_overlap: true } });
+    expect(overlap.isError).toBe(false);
+    expect(overlap.text).toContain("Empty: with these parameter overrides the model has no geometry.");
+    const tight = await mcp.call("analyze_design", {
+      name: "smoke-fit",
+      params: { show_overlap: true, clearance: -0.5 },
+    });
+    expect(tight.text).toContain("Size: 10 × 10 × 8 mm");
+  });
+
+  it("renders every BOSL2 snippet of the library notes as a valid solid", async () => {
+    const { libraries } = await getInfo(real!.bin);
+    if (!libraries.some((l) => l.name === "BOSL2")) return;
+    const snippets = [...NOTES.BOSL2!.matchAll(/```scad\n([\s\S]*?)```/g)].map((m) => m[1]!);
+    expect(snippets.length).toBeGreaterThanOrEqual(2);
+    for (const [i, snippet] of snippets.entries()) {
+      const name = `smoke bosl2 ${i}`;
+      const created = await mcp.call("create_design", { name, code: snippet, preview: false });
+      expect(created.text, name).toContain("OpenSCAD: OK (0 errors, 0 warnings).");
+      const analysis = await mcp.call("analyze_design", { name: `smoke-bosl2-${i}` });
+      expect(analysis.text, name).toContain("Mesh: closed solid");
+      expect(analysis.data?.duration_ms, name).toBeLessThan(10_000);
+      if (snippet.includes("show_overlap = false;")) {
+        // The snippet's own overlap check: the parts fit when screwed together.
+        const overlap = await mcp.call("analyze_design", {
+          name: `smoke-bosl2-${i}`,
+          params: { show_overlap: true },
+        });
+        expect(overlap.text, name).toContain("Empty: with these parameter overrides");
+      }
+    }
   });
 });
