@@ -4,6 +4,7 @@ import * as z from "zod/v4";
 import type { Config } from "../config.js";
 import { UserError } from "../errors.js";
 import { ParamError, type RenderMode } from "../openscad/args.js";
+import type { GuiSystem } from "../openscad/gui.js";
 import type { OpenScadLocation } from "../openscad/locate.js";
 
 export interface ToolEnv {
@@ -17,6 +18,8 @@ export interface ToolEnv {
    * render can take minutes.
    */
   imageMode: (signal?: AbortSignal) => Promise<RenderMode>;
+  /** The operating-system side of the OpenSCAD window; replaced in tests. */
+  guiSystem?: GuiSystem;
 }
 
 /** Annotation presets. Every tool works on local files only, so `openWorldHint` is false. */

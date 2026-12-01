@@ -1,5 +1,6 @@
 /** check_setup: what is installed and configured. */
 import * as z from "zod/v4";
+import { AUTORELOAD_MENU, readAutoReload } from "../openscad/gui.js";
 import { getInfo } from "../openscad/info.js";
 import { INSTALL_HINT, locateOpenScad } from "../openscad/locate.js";
 import { ensureWorkspace, listDesignNames } from "../workspace/designs.js";
@@ -75,6 +76,16 @@ export function registerSetupTools(env: ToolEnv) {
       );
       lines.push(
         `Images: ${config.preview === "auto" ? "attached to create_design and update_design" : "only on render_views"}, ${config.imageSize.join(" × ")} px.`,
+      );
+
+      const autoReload = await readAutoReload(env.guiSystem);
+      data.gui_auto_reload = autoReload;
+      lines.push(
+        autoReload === "on"
+          ? "OpenSCAD window: automatic reload is on, an open design follows every change."
+          : autoReload === "off"
+            ? `OpenSCAD window: automatic reload is off. ${config.manageGuiPrefs ? "open_in_openscad switches it on when it starts OpenSCAD" : `Switch on "${AUTORELOAD_MENU}" in OpenSCAD`}.`
+            : `OpenSCAD window: switch on "${AUTORELOAD_MENU}" in OpenSCAD so an open design follows changes.`,
       );
 
       data.ok = problems.length === 0;

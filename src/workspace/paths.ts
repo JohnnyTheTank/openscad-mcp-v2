@@ -69,5 +69,8 @@ export function designPaths(config: Pick<Config, "workspace">, name: string): De
   };
 }
 
+/** Server-side state that is not a design (dot folders are never listed as designs). */
+export const stateDir = (config: Pick<Config, "workspace">) => path.join(config.workspace, ".openscad-mcp");
+
 /** "0007" for version 7: version files sort by name. */
 export const versionLabel = (version: number) => String(version).padStart(4, "0");

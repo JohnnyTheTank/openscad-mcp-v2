@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { type Config, loadConfig } from "../src/config.js";
+import type { GuiSystem } from "../src/openscad/gui.js";
 import { clearInfoCache } from "../src/openscad/info.js";
 import { createServer } from "../src/server.js";
 
@@ -50,16 +51,39 @@ export async function testEnv(overrides: Record<string, string> = {}): Promise<T
 
 type Block = { type: string; text?: string; data?: string; mimeType?: string };
 
-export async function connect(config: Config) {
+/** A GUI side that starts nothing and changes no settings; it records what it was asked to do. */
+export function fakeGui(platform: NodeJS.Platform = "linux") {
+  const spawned: string[][] = [];
+  const files = new Map<string, string>();
+  const alive = new Set<number>();
+  let next = 500;
+  const system: GuiSystem = {
+    platform,
+    home: "/home/test",
+    run: async () => ({ code: 1, stdout: "" }),
+    spawnDetached: async (command, args) => {
+      spawned.push([command, ...args]);
+      alive.add(++next);
+      return next;
+    },
+    isAlive: (pid) => alive.has(pid),
+    readText: async (f) => files.get(f),
+    writeText: async (f, t) => void files.set(f, t),
+  };
+  return { system, spawned, files, alive };
+}
+
+export async function connect(config: Config, gui = fakeGui()) {
   // The fake OpenSCAD answers --info from environment variables that tests change.
   clearInfoCache();
-  const server = createServer({ config });
+  const server = createServer({ config, guiSystem: gui.system });
   const client = new Client({ name: "test", version: "1.0.0" });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await server.connect(serverSide);
   await client.connect(clientSide);
   return {
     client,
+    gui,
     async call(name: string, args: Record<string, unknown> = {}) {
       const res = await client.callTool({ name, arguments: args });
       const content = (res.content ?? []) as Block[];

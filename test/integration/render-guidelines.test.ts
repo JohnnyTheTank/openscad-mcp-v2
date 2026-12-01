@@ -207,3 +207,39 @@ describe("image mode", () => {
     }
   });
 });
+
+describe("open_in_openscad", () => {
+  it("starts OpenSCAD with the design's file once and reports the automatic reload", async () => {
+    await mcp.call("create_design", { name: "part", code: "cube(1);", preview: false });
+    const file = path.join(env.config.workspace, "part", "part.scad");
+    const r = await mcp.call("open_in_openscad", { name: "part" });
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain('Opened "part" in OpenSCAD (OpenSCAD was started)');
+    expect(r.text).toContain('Switched on "Design → Automatic Reload and Preview"');
+    expect(r.data).toMatchObject({ status: "opened", auto_reload: "on", path: file });
+    expect(mcp.gui.spawned).toEqual([[env.config.openscadPath, file]]);
+
+    const again = await mcp.call("open_in_openscad", { name: "part" });
+    expect(again.text).toContain("is already open in OpenSCAD");
+    expect(mcp.gui.spawned).toHaveLength(1);
+
+    const forced = await mcp.call("open_in_openscad", { name: "part", reopen: true });
+    expect(forced.data?.status).toBe("opened");
+    expect(mcp.gui.spawned).toHaveLength(2);
+
+    // The record of opened files lives in the workspace, outside every design.
+    expect(
+      Object.keys(
+        JSON.parse(mcp.gui.files.get(path.join(env.config.workspace, ".openscad-mcp", "gui.json"))!).opened,
+      ),
+    ).toEqual([file]);
+    expect((await mcp.call("list_designs")).data?.designs).toHaveLength(1);
+    expect((await mcp.call("check_setup")).text).toContain("OpenSCAD window: automatic reload is on");
+  });
+
+  it("fails for a design that does not exist", async () => {
+    const r = await mcp.call("open_in_openscad", { name: "nope" });
+    expect(r.isError).toBe(true);
+    expect(mcp.gui.spawned).toHaveLength(0);
+  });
+});
