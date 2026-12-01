@@ -11,7 +11,10 @@ export type ReportedDiagnostic = Diagnostic & { source?: string };
 
 export interface Validation extends Omit<RunReport, "errors" | "warnings"> {
   errors: ReportedDiagnostic[];
+  /** Warnings of the design itself. */
   warnings: ReportedDiagnostic[];
+  /** Warnings raised inside library files; the design did not cause them and cannot fix them. */
+  libraryWarnings: ReportedDiagnostic[];
 }
 
 export interface DesignRef {
@@ -22,13 +25,27 @@ export interface DesignRef {
 /** OpenSCAD runs inside the design's folder, so it names the design by its bare file name. */
 export const scadFileName = (paths: DesignPaths) => `${paths.slug}.scad`;
 
-/** Adds source excerpts to the diagnostics that point into the design's own file. */
+/** "…/libraries/NopSCADlib/vitamins/x.scad" → "NopSCADlib/vitamins/x.scad" */
+function shortFile(file: string): string {
+  const at = file.lastIndexOf("/libraries/");
+  return at >= 0 ? file.slice(at + "/libraries/".length) : file;
+}
+
+/**
+ * Adds source excerpts to the diagnostics that point into the design's own file and sets the
+ * warnings from other files (libraries) apart.
+ */
 export function annotate(report: RunReport, design: DesignRef): Validation {
   const file = scadFileName(design.paths);
+  const tidy = (list: Diagnostic[]) =>
+    withSourceExcerpts(list, file, design.code).map((d) => (d.file ? { ...d, file: shortFile(d.file) } : d));
+  const warnings = tidy(report.warnings);
+  const own = (d: ReportedDiagnostic) => d.file === undefined || d.file === file;
   return {
     ...report,
-    errors: withSourceExcerpts(report.errors, file, design.code),
-    warnings: withSourceExcerpts(report.warnings, file, design.code),
+    errors: tidy(report.errors),
+    warnings: warnings.filter(own),
+    libraryWarnings: warnings.filter((d) => !own(d)),
   };
 }
 
@@ -68,6 +85,12 @@ export function formatValidation(v: Validation, opts: { maxEcho?: number } = {})
   if (v.errors.length) out.push("Errors:", ...v.errors.map(formatDiagnostic));
   if (v.warnings.length) out.push("Warnings:", ...v.warnings.slice(0, 30).map(formatDiagnostic));
   if (v.warnings.length > 30) out.push(`- … ${v.warnings.length - 30} more warnings`);
+  if (v.libraryWarnings.length) {
+    const files = [...new Set(v.libraryWarnings.map((w) => w.file))].slice(0, 3).join(", ");
+    out.push(
+      `Not counted: ${v.libraryWarnings.length} warning${v.libraryWarnings.length === 1 ? "" : "s"} from inside library files (${files}). The design did not cause them.`,
+    );
+  }
   const maxEcho = opts.maxEcho ?? 40;
   if (v.echo.length) {
     out.push("Echo:", ...v.echo.slice(0, maxEcho).map((e) => `- ${e}`));
@@ -95,8 +118,10 @@ export interface RenderOutcome {
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
 
 /**
- * Renders PNGs of the design, one OpenSCAD process per view. "preview" is the fast OpenCSG view
- * ($preview = true); "render" computes the real geometry first ($preview = false).
+ * Renders PNGs of the design, one OpenSCAD process per view. "render" computes the real geometry
+ * first ($preview = false) and shows exactly what will be exported. "preview" is OpenSCAD's quick
+ * OpenCSG view ($preview = true): it needs no geometry computation, but it can draw holes and
+ * missing faces that are not in the model (concave extrusions without `convexity`).
  * A view only counts when OpenSCAD reported no error: a failed assert() still writes an image.
  */
 export async function renderViews(
@@ -109,13 +134,16 @@ export async function renderViews(
     params?: Params;
     size?: [number, number];
     signal?: AbortSignal;
+    /** Default: the render timeout for "render", the preview timeout for "preview". */
+    timeoutMs?: number;
   },
 ): Promise<RenderOutcome> {
   await mkdir(design.paths.renders, { recursive: true });
-  const timeoutMs = opts.mode === "render" ? config.renderTimeoutMs : config.previewTimeoutMs;
+  const timeoutMs =
+    opts.timeoutMs ?? (opts.mode === "render" ? config.renderTimeoutMs : config.previewTimeoutMs);
   const runs = await Promise.all(
     opts.views.map(async (view) => {
-      const file = path.join(design.paths.renders, `${view}${opts.mode === "render" ? "-render" : ""}.png`);
+      const file = path.join(design.paths.renders, `${view}${opts.mode === "preview" ? "-preview" : ""}.png`);
       await rm(file, { force: true });
       const run = await runOpenScad(bin, {
         args: imageArgs({

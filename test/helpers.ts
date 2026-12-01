@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { type Config, loadConfig } from "../src/config.js";
+import { clearInfoCache } from "../src/openscad/info.js";
 import { createServer } from "../src/server.js";
 
 export const FAKE_OPENSCAD = fileURLToPath(new URL("./helpers/fake-openscad.mjs", import.meta.url));
@@ -50,6 +51,8 @@ export async function testEnv(overrides: Record<string, string> = {}): Promise<T
 type Block = { type: string; text?: string; data?: string; mimeType?: string };
 
 export async function connect(config: Config) {
+  // The fake OpenSCAD answers --info from environment variables that tests change.
+  clearInfoCache();
   const server = createServer({ config });
   const client = new Client({ name: "test", version: "1.0.0" });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();

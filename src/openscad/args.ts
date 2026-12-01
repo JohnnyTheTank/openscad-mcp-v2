@@ -56,8 +56,9 @@ export const VIEWS = {
   iso: [55, 0, 25],
   front: [90, 0, 0],
   back: [90, 0, 180],
-  left: [90, 0, 90],
-  right: [90, 0, 270],
+  // Checked against a block with a label on every side: rotation z = 90 looks at the +X side.
+  left: [90, 0, 270],
+  right: [90, 0, 90],
   top: [0, 0, 0],
   bottom: [180, 0, 0],
   iso_back: [55, 0, 205],

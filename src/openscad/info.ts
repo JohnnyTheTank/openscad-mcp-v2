@@ -25,7 +25,7 @@ const KNOWN_LIBRARIES: Record<string, { marker: string; usage: string }> = {
   BOSL2: { marker: "std.scad", usage: "include <BOSL2/std.scad>" },
   BOSL: { marker: "constants.scad", usage: "include <BOSL/constants.scad> use <BOSL/shapes.scad>" },
   NopSCADlib: { marker: "lib.scad", usage: "include <NopSCADlib/lib.scad>" },
-  MCAD: { marker: "involute_gears.scad", usage: "use <MCAD/involute_gears.scad> (one file per topic)" },
+  MCAD: { marker: "involute_gears.scad", usage: "use <MCAD/boxes.scad>" },
   YAPP_Box: { marker: "YAPPgenerator_v3.scad", usage: "include <YAPP_Box/YAPPgenerator_v3.scad>" },
   "threads-scad": { marker: "threads.scad", usage: "use <threads-scad/threads.scad>" },
   Round_Anything: { marker: "polyround.scad", usage: "use <Round_Anything/polyround.scad>" },
@@ -84,6 +84,9 @@ export function parseInfo(text: string): Omit<OpenScadInfo, "libraries"> {
 }
 
 const cache = new Map<string, Promise<OpenScadInfo>>();
+
+/** For tests: forget what `--info` said. */
+export const clearInfoCache = () => cache.clear();
 
 /** Cached per executable for the life of the process, apart from the library scan. */
 export async function getInfo(bin: string, signal?: AbortSignal): Promise<OpenScadInfo> {

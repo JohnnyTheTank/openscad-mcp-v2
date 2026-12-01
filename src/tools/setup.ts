@@ -74,7 +74,7 @@ export function registerSetupTools(env: ToolEnv) {
         `Printers: ${config.printers.map((p) => `${p.label} [${p.id}] ${p.size.join(" × ")} mm`).join("; ")}. The first one is the default.`,
       );
       lines.push(
-        `Previews: ${config.preview === "auto" ? "attached to create_design and update_design" : "only on render_views"}, ${config.imageSize.join(" × ")} px.`,
+        `Images: ${config.preview === "auto" ? "attached to create_design and update_design" : "only on render_views"}, ${config.imageSize.join(" × ")} px.`,
       );
 
       data.ok = problems.length === 0;

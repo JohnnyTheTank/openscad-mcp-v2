@@ -67,7 +67,7 @@ describe("create_design", () => {
     expect(r.isError).toBe(false);
     expect(r.text).toContain('Created design "broom-holder" (version 1, 1 lines)');
     expect(r.text).toContain("OpenSCAD: OK (0 errors, 0 warnings).");
-    expect(r.text).toContain("Preview attached");
+    expect(r.text).toContain("Image attached (isometric from the front right, rendered geometry");
     expect(r.images).toHaveLength(1);
     expect(r.images[0]?.mimeType).toBe("image/png");
     expect(Buffer.from(r.images[0]!.data!, "base64").subarray(1, 4).toString()).toBe("PNG");
@@ -78,8 +78,9 @@ describe("create_design", () => {
       args: ["-o", "-", "--export-format", "echo", "broom-holder.scad"],
       cwd: expect.stringMatching(/ws\/broom-holder$/),
     });
-    expect(calls[1]?.args.at(-1)).toBe("broom-holder.scad");
-    expect(calls[1]?.args).toContain("--camera=0,0,0,55,0,25,0");
+    const render = calls.find((c) => c.args.some((a) => a.startsWith("--camera=")));
+    expect(render?.args.at(-1)).toBe("broom-holder.scad");
+    expect(render?.args).toContain("--camera=0,0,0,55,0,25,0");
   });
 
   it("returns errors with source lines and no preview; the code is saved anyway", async () => {
@@ -115,7 +116,7 @@ describe("create_design", () => {
     const r = await mcp.call("create_design", { name: "quiet", code: "cube(1);", preview: false });
     expect(r.images).toHaveLength(0);
     expect(r.data).toMatchObject({ ok: true, name: "quiet", version: 1 });
-    expect(await env.calls()).toHaveLength(1);
+    expect((await env.calls()).map((c) => c.args[0])).toEqual(["-o"]);
   });
 
   it("refuses a taken name and unusable names", async () => {

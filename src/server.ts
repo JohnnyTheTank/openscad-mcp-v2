@@ -2,8 +2,13 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import type { Config } from "./config.js";
 import { UserError } from "./errors.js";
+import { getInfo } from "./openscad/info.js";
 import { INSTALL_HINT, locateOpenScad, type OpenScadLocation } from "./openscad/locate.js";
+import { registerPrompts } from "./prompts.js";
+import { registerResources } from "./resources.js";
 import { registerDesignTools } from "./tools/designs.js";
+import { registerGuidelineTools } from "./tools/guidelines.js";
+import { registerRenderTools } from "./tools/render.js";
 import { registerSetupTools } from "./tools/setup.js";
 import type { ToolEnv } from "./tools/util.js";
 
@@ -12,9 +17,10 @@ export const SERVER_NAME = "openscad-mcp-v2";
 export const INSTRUCTIONS = `OpenSCAD MCP: you write parametric OpenSCAD code for 3D-printable parts; this server stores, validates, renders, versions and exports it. The server calls no language model.
 
 Workflow
-1. create_design with complete code. The result carries OpenSCAD's errors and warnings and, when the code is valid, a preview image.
-2. Look at the preview. Fix errors and visual problems with update_design; prefer \`edits\` so working code stays untouched.
-3. Repeat until the part matches the request. Every save is a version, so nothing is lost.
+1. Before the first design of a conversation, call get_guidelines (design rules, code structure, installed libraries).
+2. create_design with complete code. The result carries OpenSCAD's errors and warnings and, when the code is valid, an image of the rendered model.
+3. Look at the image; render_views shows other sides. Fix errors and visual problems with update_design, preferring \`edits\` so working code stays untouched.
+4. Repeat until the part matches the request, then tell the user what you built and which assumptions you made. Every save is a version, so nothing is lost.
 
 Code: every dimension is a named variable at the top with unit and comment; derived values and modules below. Millimetres. Front is −Y, up is +Z, the part sits on z = 0 in its print orientation.
 Images: a photo from the user is a reference to rebuild (main shapes, features, proportions, standard sizes). Images returned by this server show the current model and are for checking it.
@@ -57,11 +63,19 @@ export function createServer({ config }: ServerDeps): McpServer {
       });
       return located;
     },
+    imageMode: async (signal) => {
+      const { bin } = await env.openscad();
+      return (await getInfo(bin, signal)).manifold ? "render" : "preview";
+    },
   };
 
   // Registration order is the tools/list order.
   registerSetupTools(env);
+  registerGuidelineTools(env);
   registerDesignTools(env);
+  registerRenderTools(env);
+  registerResources(env);
+  registerPrompts(env);
 
   return server;
 }

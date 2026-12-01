@@ -19,7 +19,7 @@ if (args.includes("--info")) {
   console.log(
     [
       "OpenSCAD Version: 2099.01.01 (git fake)",
-      "Manifold version: 9.9.9",
+      ...(process.env.FAKE_OPENSCAD_NO_MANIFOLD ? [] : ["Manifold version: 9.9.9"]),
       `User Library Path: ${lib}`,
       "OpenSCAD library path:",
       `  ${lib}`,
@@ -51,7 +51,7 @@ const name = path.basename(file);
 const toStdout = format === "echo" && outputs[0] === "-";
 const say = (line) => (toStdout ? console.log(line) : console.error(line));
 
-if (has("hang")) {
+if (has("hang") || (has("slowrender") && args.includes("--render=true"))) {
   setInterval(() => {}, 1000);
 } else {
   run();
@@ -84,6 +84,11 @@ function run() {
     process.exit(1);
   }
   if (has("warn")) say(`WARNING: undefined operation (undefined + number) in file ${name}, line 1`);
+  if (has("libwarn")) {
+    say(
+      'DEPRECATED: Variable names starting with digits ("7_segment_size") will be removed in future releases. in file ../../../Documents/OpenSCAD/libraries/NopSCADlib/vitamins/7_segment.scad, line 112',
+    );
+  }
   if (has("unknown")) say(`WARNING: Ignoring unknown module 'nope' in file ${name}, line 1`);
   for (const [k, v] of Object.entries(defines)) say(`ECHO: "${k}", ${v}`);
   say('ECHO: "fake", 1');

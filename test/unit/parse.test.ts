@@ -148,3 +148,17 @@ describe("withSourceExcerpts", () => {
     expect(d?.source).toBeUndefined();
   });
 });
+
+describe("parseInfo", () => {
+  it("reads version, backend and the library search path from --info", async () => {
+    const { parseInfo } = await import("../../src/openscad/info.js");
+    const info = parseInfo(await fixture("console/info.txt"));
+    expect(info.version).toBe("2026.10.11");
+    expect(info.manifold).toBe("3.5.2");
+    expect(info.userLibraryPath).toBe("/Users/me/Documents/OpenSCAD/libraries");
+    expect(info.libraryPaths).toEqual([
+      "/Users/me/Documents/OpenSCAD/libraries",
+      "/Applications/OpenSCAD.app/Contents/Resources/libraries",
+    ]);
+  });
+});

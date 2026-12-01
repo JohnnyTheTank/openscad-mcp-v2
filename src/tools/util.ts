@@ -1,8 +1,9 @@
 /** Shared helpers for tool handlers: environment, results, errors. */
 import type { CallToolResult, McpServer, ServerContext } from "@modelcontextprotocol/server";
+import * as z from "zod/v4";
 import type { Config } from "../config.js";
 import { UserError } from "../errors.js";
-import { ParamError } from "../openscad/args.js";
+import { ParamError, type RenderMode } from "../openscad/args.js";
 import type { OpenScadLocation } from "../openscad/locate.js";
 
 export interface ToolEnv {
@@ -10,6 +11,12 @@ export interface ToolEnv {
   config: Config;
   /** The OpenSCAD executable; rejects with a UserError that says how to install it. */
   openscad: () => Promise<OpenScadLocation>;
+  /**
+   * How images are rendered unless a call says otherwise: "render" (exact geometry) when the
+   * installed OpenSCAD has the fast Manifold backend, "preview" on older builds where a full
+   * render can take minutes.
+   */
+  imageMode: (signal?: AbortSignal) => Promise<RenderMode>;
 }
 
 /** Annotation presets. Every tool works on local files only, so `openWorldHint` is false. */
@@ -76,3 +83,14 @@ export function safe<A>(fn: (args: A, ctx: ServerContext) => Promise<CallToolRes
 export function duration(ms: number): string {
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`;
 }
+
+const scalar = z.union([z.number(), z.boolean(), z.string()]);
+const paramValue = z.union([scalar, z.array(z.union([scalar, z.array(scalar)]))]);
+
+/** Typed parameter overrides: they reach OpenSCAD as literals, never as expressions. */
+export const paramsArg = z
+  .record(z.string(), paramValue)
+  .optional()
+  .describe(
+    'Parameter overrides as name → value, e.g. {"pole_diameter": 32, "label": "A"}. Values are numbers, booleans, strings or lists of those.',
+  );

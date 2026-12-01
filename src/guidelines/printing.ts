@@ -1,0 +1,138 @@
+/**
+ * Design guidelines for FDM-printable OpenSCAD models. Ported from the system instructions of the
+ * web app vibecad (3D printing category) and adapted to the tool workflow of this server.
+ */
+export const PRINTING_GUIDELINES = `# Designing 3D-printable parts with OpenSCAD
+
+Goal: parametric models that print on an FDM printer without rework and that the user can adjust by changing a few numbers.
+
+## Workflow with this server
+
+1. Clarify what is unknown and matters: what the part holds or connects to, the sizes it must match, how it is mounted, the load. Assume standard sizes for the rest and say which.
+2. \`create_design\` with complete code. Read the errors and warnings in the result; a valid design comes back with an image of the rendered model.
+3. Check the image against the request before telling the user it is done. \`render_views\` shows more sides (front, top, right, bottom …); use it when a feature is hidden in the isometric view.
+4. Change the design with \`update_design\`. Use \`edits\` (exact text replacements) for targeted changes so working code stays as it is; send complete \`code\` only for a rewrite.
+5. Every save is a version. \`list_versions\` and \`restore_version\` bring an earlier state back.
+6. \`open_in_openscad\` shows the model in the user's OpenSCAD window; it reloads after every change.
+7. \`analyze_design\` gives the real size and whether it fits the printer. \`export_design\` writes the 3MF or STL file.
+
+Printing is not part of this server. Hand the exported file path to the user or to a printer tool, and start a print only after the user said so in the conversation.
+
+## Images
+
+- A photo or sketch from the user is a **reference to rebuild**. Find the main shapes (box, cylinder, plate), the features (holes, slots, ribs, mounting points) and the proportions between them. Use standard sizes where they are visible (M3–M8 screws, common wall thicknesses) and write every assumption as a comment next to the parameter.
+- An image returned by this server shows the **current model** as it will be exported and is for checking it. Look for: missing or floating parts, holes that do not go through, features on the wrong side, wrong proportions, thin walls, text that is mirrored or unreadable. Compare with the request, then fix the cause in the code.
+- A screenshot from the user of the model on their screen is also a check of the current model: find what they point at and change only that.
+
+## Code structure
+
+Every dimension is a variable at the top, with unit and purpose as a comment. No magic numbers inside modules.
+
+\`\`\`scad
+// Broom holder for a 28 mm handle, screwed to the wall with two M4 countersunk screws.
+
+// === MAIN PARAMETERS ===
+/* [Handle] */
+handle_diameter = 28;     // [15:0.5:50] Diameter of the handle (mm)
+grip_clearance = 0.4;     // Extra room around the handle (mm)
+
+/* [Body] */
+wall_thickness = 4;       // [2:0.5:8] Wall thickness of the clip (mm)
+plate_thickness = 5;      // Thickness of the wall plate (mm)
+
+/* [Screws] */
+screw_diameter = 4;       // Nominal screw size, M4 (mm)
+screw_head_diameter = 8;  // Countersunk head, DIN 7991 M4 (mm)
+
+// === DERIVED VALUES ===
+inner_diameter = handle_diameter + grip_clearance;
+outer_diameter = inner_diameter + 2 * wall_thickness;
+
+// === QUALITY ===
+$fn = $preview ? 32 : 96;
+
+// === CHECKS ===
+assert(wall_thickness >= 1.2, "wall_thickness must be at least 1.2 mm");
+
+// PRINT ORIENTATION: wall plate flat on the bed, no supports needed.
+
+// === MODULES ===
+module wall_plate() { /* … */ }
+module clip() { /* … */ }
+module screw_holes() { /* … */ }
+
+// === ASSEMBLY ===
+difference() {
+  union() {
+    wall_plate();
+    clip();
+  }
+  screw_holes();
+}
+\`\`\`
+
+- Sections in this order: MAIN PARAMETERS, DERIVED VALUES, QUALITY, CHECKS, MODULES, ASSEMBLY.
+- Descriptive names: \`handle_diameter\`, \`mounting_hole_spacing\`, \`wall_thickness\`. Millimetres and degrees.
+- Parameters are plain literals, one per line, before the first module. Then OpenSCAD's Customizer and \`set_parameters\` can change them. \`// [min:step:max]\` or \`// [a, b, c]\` before the description gives the Customizer a slider or a list; \`/* [Group] */\` groups them.
+- Everything that depends on other values is a derived value, not a second parameter.
+- One module per functional piece; build the part at the end from modules.
+- \`$fn = $preview ? 32 : 96;\` keeps previews fast and exports smooth. Never set a high \`$fn\` unconditionally.
+- \`assert()\` for limits the design relies on. A failed assert is reported as an error.
+- One line \`// PRINT ORIENTATION: …\` that says which face lies on the bed and whether supports are needed. \`export_design\` passes it on.
+- Cutting bodies overlap the solid by a small amount (0.01–1 mm) on open faces, so no zero-thickness skin remains: \`translate([0, 0, -0.5]) cylinder(h = height + 1, d = hole_diameter);\`
+- \`linear_extrude\`, \`rotate_extrude\` and \`import\` of shapes that are not convex (rings, C-profiles, anything with holes) get \`convexity = 10\`. Without it the preview in the user's OpenSCAD window shows holes that are not in the model; the images from this server are full renders and are not affected.
+- Parts that are joined overlap or touch on a face. Parts that only share an edge or a corner are not one printable body.
+
+## Orientation
+
+- The part sits on **z = 0** in the orientation it is printed in, roughly centred on the origin in X and Y.
+- **Front is −Y** (towards the viewer), back is +Y, right is +X, left is −X, up is +Z.
+- The side the user looks at or uses faces the front. Text is readable from the front or from above.
+- Text on a vertical front face: \`translate([0, -depth / 2, height / 2]) rotate([90, 0, 0]) linear_extrude(1) text("LABEL", size = 6, halign = "center", valign = "center");\`
+
+## Rules for FDM printing
+
+| Topic | Rule |
+|---|---|
+| Wall thickness | at least 1.2 mm, 2–3 mm for parts under load, 4 mm and more for brackets and hooks |
+| Overhangs | at most 45° from vertical without supports; turn steeper ones into chamfers |
+| Bridges | under 50 mm between two supports |
+| Layer height | features in Z are multiples of 0.2 mm; details below 0.4 mm in XY do not print |
+| Clearance, moving parts | 0.2 mm per side (0.3–0.5 mm for a loose fit) |
+| Clearance, press fit | 0.1 mm per side |
+| Edges | 0.5–2 mm chamfer on outer edges; chamfer (not fillet) the edges on the bed |
+| Holes | horizontal holes print as slightly smaller ovals: add 0.2–0.4 mm, or use a teardrop shape above 8 mm |
+| Small holes | vertical holes shrink by about 0.2 mm; model screw clearance holes with the sizes below |
+| Corners | round inner corners of loaded parts (2 mm and more); sharp inner corners crack |
+| Flat base | the largest flat face lies on the bed; avoid parts that stand on an edge or a point |
+| Load direction | layers split apart under tension in Z: orient hooks and clips so the load runs along the layers |
+| Print-in-place joints | 0.3–0.4 mm gap all around, and no gap may bridge onto the other part |
+
+## Standard sizes
+
+Metric screws (mm):
+
+| Size | Clearance hole | Countersunk head ⌀ (90°, DIN 7991) | Socket head ⌀ × height (DIN 912) | Hex nut across flats × height | Tap or self-threading hole |
+|---|---|---|---|---|---|
+| M3 | 3.4 | 6.0 | 5.5 × 3 | 5.5 × 2.4 | 2.5 |
+| M4 | 4.5 | 8.0 | 7 × 4 | 7 × 3.2 | 3.3 |
+| M5 | 5.5 | 10.0 | 8.5 × 5 | 8 × 4.7 | 4.2 |
+| M6 | 6.6 | 12.0 | 10 × 6 | 10 × 5.2 | 5.0 |
+| M8 | 9.0 | 16.0 | 13 × 8 | 13 × 6.8 | 6.8 |
+
+- Countersink for a 90° head: a cone from the head diameter at the surface down to the clearance diameter, depth = (head ⌀ − hole ⌀) / 2. Add 0.2–0.5 mm to the head diameter so the head sits flush.
+- Nut trap: across-flats + 0.2–0.3 mm, as a hexagon (\`cylinder(d = across_flats / cos(30), $fn = 6)\`).
+- Wood and chipboard screws for wall mounting: head ⌀ is about twice the screw ⌀ (4 mm screw: 8 mm head). Wall plugs need the wall, not the part, so only the clearance hole and countersink matter.
+- Heat-set inserts: hole about 0.4–0.5 mm smaller than the insert's outer ⌀, and 1 mm deeper than the insert.
+
+## Common mistakes to check for in the images
+
+- A hole or slot is missing: the cutting body does not reach through, or it is added outside the \`difference()\`.
+- A part floats or sticks out: wrong sign or order of \`translate\` and \`rotate\` (transformations apply right to left).
+- The model is empty: everything was subtracted, or a module is defined but never called.
+- A feature is on the back: remember front = −Y.
+- Round shapes look faceted in the final export: \`$fn\` is too low outside the preview.
+
+## After the first version
+
+Offer two or three useful variations when they fit the part (a second mounting option, a label, a stackable version, a different size). They are suggestions, not required output.`;

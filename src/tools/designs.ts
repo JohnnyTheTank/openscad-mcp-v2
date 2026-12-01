@@ -31,7 +31,7 @@ export const designName = z
 const previewArg = z
   .boolean()
   .optional()
-  .describe("Attach an isometric preview image when the code is valid. Default: true (server setting).");
+  .describe("Attach an isometric image of the model when the code is valid. Default: true (server setting).");
 
 /** Says that changes made outside the server were found and kept. */
 export function externalNote(external: VersionMeta | undefined): string | undefined {
@@ -52,13 +52,14 @@ export function validationData(v: Validation): Record<string, unknown> {
     ok: v.ok,
     errors: v.errors,
     warnings: v.warnings,
+    ...(v.libraryWarnings.length ? { library_warnings: v.libraryWarnings.length } : {}),
     echo: v.echo,
     duration_ms: v.durationMs,
     ...(v.failure ? { failure: v.failure } : {}),
   };
 }
 
-/** Validates a design and, when it is valid and wanted, renders the isometric preview. */
+/** Validates a design and, when it is valid and wanted, renders the isometric image. */
 export async function checkDesign(
   env: ToolEnv,
   design: DesignRef,
@@ -81,16 +82,29 @@ export async function checkDesign(
   const data: Record<string, unknown> = { validated: true, ...validationData(validation) };
   const images: Image[] = [];
   if (validation.ok && wantPreview) {
-    const rendered = await renderViews(bin, design, env.config, { views: ["iso"], mode: "preview", signal });
+    let mode = await env.imageMode(signal);
+    let rendered = await renderViews(bin, design, env.config, {
+      views: ["iso"],
+      mode,
+      signal,
+      // The automatic image must not hold a save up for minutes.
+      timeoutMs: env.config.previewTimeoutMs,
+    });
+    let note = "";
+    if (mode === "render" && rendered.report.failure === "timeout") {
+      mode = "preview";
+      rendered = await renderViews(bin, design, env.config, { views: ["iso"], mode, signal });
+      note = ` The full render took longer than ${duration(env.config.previewTimeoutMs)}, so this is OpenSCAD's quick preview: it can show holes or missing faces that are not in the model.`;
+    }
     const image = rendered.images[0];
     if (image) {
       images.push({ data: image.data, mimeType: "image/png" });
       lines.push(
-        `Preview attached (isometric, front = −Y at the lower left, ${duration(rendered.report.durationMs)}). Compare it with the request: missing parts, wrong proportions, holes that do not cut through. render_views shows the other sides.`,
+        `Image attached (isometric from the front right, ${mode === "render" ? "rendered geometry" : "quick preview"}, ${duration(rendered.report.durationMs)}).${note} Compare it with the request: missing parts, wrong proportions, holes that do not cut through. render_views shows the other sides.`,
       );
     } else {
       // Geometry problems only appear when OpenSCAD builds the shapes.
-      lines.push("The preview render failed:", formatValidation(rendered.report));
+      lines.push("Rendering the image failed:", formatValidation(rendered.report));
       data.ok = false;
       data.render_errors = rendered.report.errors;
     }
@@ -144,7 +158,7 @@ export function registerDesignTools(env: ToolEnv) {
     {
       title: "Create a design",
       description:
-        "OpenSCAD: saves new SCAD code as a design (version 1), validates it with OpenSCAD and returns errors, warnings and echo output with the affected source lines. A valid design comes back with an isometric preview image. Fails when the name is taken.",
+        "OpenSCAD: saves new SCAD code as a design (version 1), validates it with OpenSCAD and returns errors, warnings and echo output with the affected source lines. A valid design comes back with an isometric image of the rendered model. Fails when the name is taken.",
       inputSchema: z.object({
         name: designName,
         code: z.string().min(1).describe("Complete OpenSCAD source of the design."),
@@ -177,7 +191,7 @@ export function registerDesignTools(env: ToolEnv) {
     {
       title: "Update a design",
       description:
-        "OpenSCAD: changes a design and saves the result as a new version, either with `edits` (exact text replacements, the rest of the code stays untouched) or with the complete new `code`. Validates like create_design and returns a preview image when the code is valid. Earlier versions stay available.",
+        "OpenSCAD: changes a design and saves the result as a new version, either with `edits` (exact text replacements, the rest of the code stays untouched) or with the complete new `code`. Validates like create_design and returns an image of the rendered model when the code is valid. Earlier versions stay available.",
       inputSchema: z.object({
         name: designName,
         edits: z
