@@ -1,6 +1,6 @@
 {
   "name": "openscad-mcp-v2",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "MCP server for OpenSCAD: an AI client writes parametric SCAD code, the server validates, renders, versions, shows it in the OpenSCAD GUI and exports print-ready files (MCP spec v2)",
   "type": "module",
   "license": "MIT",
