@@ -1,21 +1,107 @@
-# openscad-mcp-v2
+# OpenSCAD MCP v2
 
-A local [MCP](https://modelcontextprotocol.io) server for [OpenSCAD](https://openscad.org). You describe a part in a chat with Claude (or another MCP client); the client writes parametric OpenSCAD code, and this server stores it, validates it with OpenSCAD, renders images the client checks, shows the model in your OpenSCAD window, keeps every version and exports a 3MF or STL file for your slicer.
+**Describe a part to your AI assistant, get a 3MF for your 3D printer: as parametric OpenSCAD code you can open, change and keep.**
 
-The server calls no language model. The MCP client is the model; the server gives it tools and design guidelines for 3D printing.
+Works with Claude Desktop, Claude Code, ChatGPT (desktop app), OpenAI Codex, Cursor, VS Code (Copilot), Windsurf, Cline, Gemini CLI, Zed and other MCP clients.
+
+[![npm](https://img.shields.io/npm/v/openscad-mcp-v2)](https://www.npmjs.com/package/openscad-mcp-v2)
+[![MCP Registry](https://img.shields.io/badge/MCP_Registry-openscad--mcp--v2-blue)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.JohnnyTheTank/openscad-mcp-v2)
+[![Node](https://img.shields.io/node/v/openscad-mcp-v2)](https://nodejs.org)
+[![License: MIT](https://img.shields.io/npm/l/openscad-mcp-v2)](LICENSE)
+
+<p align="center">
+  <img src="docs/images/broom-holder.png" width="600" alt="Rendered wall holder for a broom handle: a C-shaped clip on a wall plate with two countersunk screw holes">
+  <br>
+  <em>"Wall holder for a 28 mm broom handle, two M4 countersunk screws." Rendered by this server, 70 × 38 × 22 mm, fits a Bambu Lab A1 mini.</em>
+</p>
+
+A local [MCP](https://modelcontextprotocol.io) server for [OpenSCAD](https://openscad.org). You describe a part in your MCP client and its AI writes the OpenSCAD code. This server checks the code with OpenSCAD, renders images so the AI can see what it built and fix it, shows the part live in your OpenSCAD window, keeps every version and exports a 3MF or STL for your slicer.
+
+## Is this for you?
+
+- You have a 3D printer and want **functional parts**: holders, clips, boxes, spacers, replacement knobs, adapters. You don't want to learn CAD for each one.
+- You already use an **AI assistant with MCP support** ([list above](#openscad-mcp), [setup](#2-add-the-server-to-your-client)). The server calls no language model and needs **no API key**: your client's model does the thinking, on the plan you already have.
+- You want **code, not a frozen mesh**: every size is a named parameter (`handle_d = 28;`), so "make it 2 mm wider" is a one-value change and the file still opens in OpenSCAD's Customizer years later.
+- You want to **see the part before printing**: the AI looks at real renders, checks the size against your printer's build volume and fixes its own errors.
+
+Not a good fit: organic or sculpted shapes (figures, faces, terrain). OpenSCAD builds parts from cubes, cylinders and extrusions, which suits technical parts and not sculptures.
+
+## Examples
+
+Requests like these, with the code the AI wrote through this server (Claude, for these four) and the images the server rendered. The code is in [`docs/examples/`](docs/examples), including the [broom holder](docs/examples/broom-holder.scad) above.
+
+| | | |
+|---|---|---|
+| <img src="docs/images/snap-box.png" width="300" alt="Rendered box with rounded corners and a snap-fit lid lying next to it"> | <img src="docs/images/phone-stand.png" width="300" alt="Rendered phone stand with a leaning back, a front lip and a slot for the charging cable"> | <img src="docs/images/knob.png" width="300" alt="Rendered round knob with grip flutes and a pointer mark on top"> |
+| *"A 60 × 40 × 30 mm box with a snap-fit lid."* Box and lid side by side on the bed. [code](docs/examples/snap-box.scad) | *"A phone stand with a slot for the charging cable."* Prints without supports. [code](docs/examples/phone-stand.scad) | *"A replacement knob for a 6 mm D-shaft, 36 mm across."* D-shaped hole underneath. [code](docs/examples/knob.scad) |
+
+## What a session looks like
 
 ```
 you: "Wall holder for a 28 mm broom handle, two M4 countersunk screws"
  └─ client writes SCAD ─► create_design ─► OpenSCAD errors and a rendered image come back
                           update_design ◄─ client fixes what it sees
                           open_in_openscad ─► the model is in your OpenSCAD window and follows changes
-you: "export it"        ─► export_design ─► /…/broom-holder/exports/broom-holder-v0003.3mf
+you: "2 mm more clearance, then export it"
+                          set_parameters ─► export_design ─► /…/broom-holder/exports/broom-holder-v0003.3mf
 ```
 
-## Install OpenSCAD: the development snapshot, not 2021.01
+You open the 3MF in Bambu Studio, OrcaSlicer or PrusaSlicer and print it.
+
+## What it does
+
+- **Checks its own work.** OpenSCAD errors come back with file, line and the source around it; failed `assert()`s and missing modules count as errors, although OpenSCAD itself only warns.
+- **Sees the part.** Every save returns a rendered image; `render_views` shows any side. The client compares the image with your request and fixes what is off.
+- **Live in OpenSCAD.** `open_in_openscad` opens the design in your OpenSCAD window, which follows every change. Edits you make there are noticed and kept.
+- **Never loses a state.** Every save is a version; going back adds a new one.
+- **Fits your printer.** Real size, closed-solid check and fit on your printers' build volumes (Bambu Lab, Prusa, Creality profiles built in, your own by size).
+- **Learns your preferences.** Corrections such as "always round the edges" are saved and come back with the guidelines for the next part.
+- **Designs for FDM.** Built-in guidelines for wall thickness, overhangs, tolerances, screw and nut sizes, plus usage notes for BOSL2, NopSCADlib and MCAD when installed.
+
+## Quickstart
+
+You need **Node.js 22** or newer and **OpenSCAD**. Set them up by hand (steps 1 to 3 below), or let a coding agent do it.
+
+### Let your coding agent set it up
+
+Paste this into Claude Code, Codex, Cursor or another coding agent that can run commands on your computer:
+
+```text
+Set up the OpenSCAD MCP server openscad-mcp-v2 for me on this computer.
+Instructions and client configurations: https://github.com/JohnnyTheTank/openscad-mcp-v2#readme
+
+1. Node.js: run `node --version`. It must be 22 or newer. If it is missing or older,
+   tell me how to install it and stop.
+2. OpenSCAD: it must be a development snapshot from 2024 or newer, not the 2021.01 release.
+   Check `openscad --version`; on macOS also look for /Applications/OpenSCAD.app.
+   - macOS: `brew install --cask openscad@snapshot`. If an old OpenSCAD.app is in the way,
+     ask me before removing it.
+   - Windows or Linux: show me the snapshot download on
+     https://openscad.org/downloads.html#snapshots. On Linux, put the AppImage on PATH as
+     `openscad`, or remember its path for OPENSCAD_PATH.
+3. Printers: ask me which 3D printers I use. Built-in profiles: a1mini, a1, p1p, p1s, x1c,
+   x1e, h2s, h2d, mk4, mini, ender3; any other as name:WIDTHxDEPTHxHEIGHT in mm.
+   The first one is the default. This becomes OPENSCAD_MCP_PRINTERS, comma-separated.
+4. Check: if `npx -y openscad-mcp-v2 --help` lists `--check`, run
+   `npx -y openscad-mcp-v2 --check` with OPENSCAD_MCP_PRINTERS (and OPENSCAD_PATH if needed)
+   set. Exit code 1 means a problem; fix what it reports. Without `--check` in the help,
+   skip this step, and do not run the bare command: it starts the server and waits for input.
+5. Clients: ask me which MCP clients I want to use it in (for example Claude Desktop,
+   Claude Code, ChatGPT desktop, Codex, Cursor, VS Code). Add the server to each one as the
+   README section "Add the server to your client" shows: command `npx`, arguments
+   `-y openscad-mcp-v2`, and the environment variables from steps 2 and 3. Back up each
+   config file first, merge into it and keep the other servers that are there.
+6. Libraries: ask me whether to install BOSL2. If yes, clone
+   https://github.com/BelfrySCAD/BOSL2 into the library folder that `--check` reports
+   (macOS default: ~/Documents/OpenSCAD/libraries/BOSL2).
+7. Tell me which clients I have to restart, and that I can then ask there:
+   "Run check_setup, then design a wall hook for a 28 mm broom handle."
+```
+
+### 1. Install OpenSCAD: the development snapshot, not 2021.01
 
 > [!IMPORTANT]
-> The download button on openscad.org and most package managers give you **OpenSCAD 2021.01**. That release has no Manifold backend: full renders take seconds to minutes, so the server falls back to OpenSCAD's quick preview, which can show holes that are not in the model. Install a **development snapshot (2024 or newer)**.
+> The download button on openscad.org and most package managers give you **OpenSCAD 2021.01**. Install a **development snapshot (2024 or newer)** instead.
 
 | System | Install |
 |---|---|
@@ -23,33 +109,27 @@ you: "export it"        ─► export_design ─► /…/broom-holder/exports/br
 | **Windows** | Installer from [openscad.org → Development Snapshots](https://openscad.org/downloads.html#snapshots) |
 | **Linux** | AppImage from [openscad.org → Development Snapshots](https://openscad.org/downloads.html#snapshots); put it on `PATH` as `openscad` or set `OPENSCAD_PATH` to it |
 
+<details>
+<summary>Why the snapshot, and how to check</summary>
+
+2021.01 has no Manifold backend: full renders take seconds to minutes, so the server falls back to OpenSCAD's quick preview, which can show holes that are not in the model.
+
 macOS: the cask `openscad` (2021.01) is disabled in Homebrew since 2026-09-01. If an old `OpenSCAD.app` is in `/Applications`, remove it first (`brew uninstall --cask openscad`, or move it to the Trash), because the snapshot installs under the same name.
 
-Check that it worked: `check_setup` (see below) reports the version and a line like `OpenSCAD 2026.10.11 at …, Manifold 3.5.2 backend`. No "Manifold" in that line means you still have the old release. Developed and tested with 2026.10.11 on macOS; 2021.01 is not tested.
+Check that it worked: `check_setup` reports the version and a line like `OpenSCAD 2026.10.11 at …, Manifold 3.5.2 backend`. No "Manifold" in that line means you still have the old release. Developed and tested with 2026.10.11 on macOS; 2021.01 is not tested.
 
-## Requirements
+</details>
 
-- **OpenSCAD** development snapshot, see above.
-- **Node.js 22** or newer.
+### 2. Add the server to your client
 
-## Setup
+The server is on npm as [`openscad-mcp-v2`](https://www.npmjs.com/package/openscad-mcp-v2); `npx` fetches and starts it, nothing else to install. Every client starts it the same way: command `npx`, arguments `-y openscad-mcp-v2`, plus optional [environment variables](#configuration). Set `OPENSCAD_MCP_PRINTERS` to your printers ([profiles](#printer-profiles)). Only the place where this goes differs between clients: open yours below.
 
-The server is on npm as [`openscad-mcp-v2`](https://www.npmjs.com/package/openscad-mcp-v2); `npx` fetches and starts it, nothing else to install.
+Your client needs to start local (stdio) MCP servers, so ChatGPT works in the desktop app but not on the web. The client should also pass images from tool results to a model that can see them: the server returns renders so the model can check its work. A text-only model still gets errors, sizes and the printer fit.
 
-### Claude Code
+<details>
+<summary><b>Claude Desktop</b></summary>
 
-```bash
-claude mcp add openscad \
-  -e OPENSCAD_MCP_WORKSPACE=~/openscad-designs \
-  -e OPENSCAD_MCP_PRINTERS=a1,a1mini \
-  -- npx -y openscad-mcp-v2
-```
-
-Add `--scope user` to have it in every project. Then ask for a part, or start with the prompt `new_design`.
-
-### Claude Desktop
-
-`claude_desktop_config.json` (Settings → Developer → Edit Config):
+Settings → Developer → Edit Config opens `claude_desktop_config.json`. Add:
 
 ```json
 {
@@ -66,7 +146,239 @@ Add `--scope user` to have it in every project. Then ask for a part, or start wi
 }
 ```
 
-Ask the client to run `check_setup` first: it reports the OpenSCAD version, the libraries it found, the workspace and the printer profiles, and says what is missing.
+Restart Claude Desktop.
+
+</details>
+
+<details>
+<summary><b>Claude Code</b></summary>
+
+```bash
+claude mcp add openscad \
+  -e OPENSCAD_MCP_WORKSPACE=~/openscad-designs \
+  -e OPENSCAD_MCP_PRINTERS=a1,a1mini \
+  -- npx -y openscad-mcp-v2
+```
+
+Add `--scope user` to have it in every project.
+
+</details>
+
+<details>
+<summary><b>ChatGPT (desktop app)</b></summary>
+
+Settings → MCP servers → Add server → **STDIO**:
+
+- Command: `npx`
+- Arguments: `-y openscad-mcp-v2`
+- Environment variables: `OPENSCAD_MCP_WORKSPACE` = `~/openscad-designs`, `OPENSCAD_MCP_PRINTERS` = `a1,a1mini`
+
+Save and select Restart. The desktop app shares its MCP servers with Codex, so you can also add the server to `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.openscad]
+command = "npx"
+args = ["-y", "openscad-mcp-v2"]
+
+[mcp_servers.openscad.env]
+OPENSCAD_MCP_WORKSPACE = "~/openscad-designs"
+OPENSCAD_MCP_PRINTERS = "a1,a1mini"
+```
+
+</details>
+
+<details>
+<summary><b>OpenAI Codex (CLI, IDE extension)</b></summary>
+
+```bash
+codex mcp add openscad \
+  --env OPENSCAD_MCP_WORKSPACE=~/openscad-designs \
+  --env OPENSCAD_MCP_PRINTERS=a1,a1mini \
+  -- npx -y openscad-mcp-v2
+```
+
+Or by hand in `~/.codex/config.toml` (or `.codex/config.toml` in a trusted project):
+
+```toml
+[mcp_servers.openscad]
+command = "npx"
+args = ["-y", "openscad-mcp-v2"]
+
+[mcp_servers.openscad.env]
+OPENSCAD_MCP_WORKSPACE = "~/openscad-designs"
+OPENSCAD_MCP_PRINTERS = "a1,a1mini"
+```
+
+The ChatGPT desktop app reads the same configuration.
+
+</details>
+
+<details>
+<summary><b>Cursor</b></summary>
+
+`~/.cursor/mcp.json`, or `.cursor/mcp.json` in a project:
+
+```json
+{
+  "mcpServers": {
+    "openscad": {
+      "command": "npx",
+      "args": ["-y", "openscad-mcp-v2"],
+      "env": {
+        "OPENSCAD_MCP_WORKSPACE": "~/openscad-designs",
+        "OPENSCAD_MCP_PRINTERS": "a1,a1mini"
+      }
+    }
+  }
+}
+```
+
+Restart Cursor.
+
+</details>
+
+<details>
+<summary><b>VS Code (GitHub Copilot agent mode)</b></summary>
+
+`.vscode/mcp.json` in a project, or **MCP: Open User Configuration** from the command palette. The key is `servers`, not `mcpServers`:
+
+```json
+{
+  "servers": {
+    "openscad": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "openscad-mcp-v2"],
+      "env": {
+        "OPENSCAD_MCP_WORKSPACE": "~/openscad-designs",
+        "OPENSCAD_MCP_PRINTERS": "a1,a1mini"
+      }
+    }
+  }
+}
+```
+
+</details>
+
+<details>
+<summary><b>Windsurf</b></summary>
+
+`~/.codeium/windsurf/mcp_config.json` (Cascade → MCP → View raw config):
+
+```json
+{
+  "mcpServers": {
+    "openscad": {
+      "command": "npx",
+      "args": ["-y", "openscad-mcp-v2"],
+      "env": {
+        "OPENSCAD_MCP_WORKSPACE": "~/openscad-designs",
+        "OPENSCAD_MCP_PRINTERS": "a1,a1mini"
+      }
+    }
+  }
+}
+```
+
+</details>
+
+<details>
+<summary><b>Cline</b></summary>
+
+MCP Servers → Configure MCP Servers opens `cline_mcp_settings.json`:
+
+```json
+{
+  "mcpServers": {
+    "openscad": {
+      "command": "npx",
+      "args": ["-y", "openscad-mcp-v2"],
+      "env": {
+        "OPENSCAD_MCP_WORKSPACE": "~/openscad-designs",
+        "OPENSCAD_MCP_PRINTERS": "a1,a1mini"
+      }
+    }
+  }
+}
+```
+
+</details>
+
+<details>
+<summary><b>Gemini CLI</b></summary>
+
+`~/.gemini/settings.json`, or `.gemini/settings.json` in a project:
+
+```json
+{
+  "mcpServers": {
+    "openscad": {
+      "command": "npx",
+      "args": ["-y", "openscad-mcp-v2"],
+      "env": {
+        "OPENSCAD_MCP_WORKSPACE": "~/openscad-designs",
+        "OPENSCAD_MCP_PRINTERS": "a1,a1mini"
+      }
+    }
+  }
+}
+```
+
+</details>
+
+<details>
+<summary><b>Zed</b></summary>
+
+Zed's `settings.json`; the key is `context_servers`:
+
+```json
+{
+  "context_servers": {
+    "openscad": {
+      "command": "npx",
+      "args": ["-y", "openscad-mcp-v2"],
+      "env": {
+        "OPENSCAD_MCP_WORKSPACE": "~/openscad-designs",
+        "OPENSCAD_MCP_PRINTERS": "a1,a1mini"
+      }
+    }
+  }
+}
+```
+
+</details>
+
+<details>
+<summary><b>Other MCP clients</b></summary>
+
+Most clients use the `mcpServers` format:
+
+```json
+{
+  "mcpServers": {
+    "openscad": {
+      "command": "npx",
+      "args": ["-y", "openscad-mcp-v2"],
+      "env": {
+        "OPENSCAD_MCP_WORKSPACE": "~/openscad-designs",
+        "OPENSCAD_MCP_PRINTERS": "a1,a1mini"
+      }
+    }
+  }
+}
+```
+
+Some call the key `servers` or `context_servers`; the fields inside are the same.
+
+</details>
+
+### 3. Check the setup and ask for a part
+
+Ask the client to run `check_setup`: it reports the OpenSCAD version, the libraries it found, the workspace and the printer profiles, and says what is missing. Versions after 1.0.0 print the same report in a terminal with `npx -y openscad-mcp-v2 --check` (exit code 1 when something is missing). Then describe a part, for example:
+
+> A cable clip for the edge of my desk, desk 25 mm thick, room for three USB-C cables. Open it in OpenSCAD.
+
+Or start with the prompt `new_design`. Designs are saved in `~/openscad-designs` unless you set `OPENSCAD_MCP_WORKSPACE`.
 
 ## Configuration
 
@@ -213,14 +525,6 @@ npm run bench -- --grade <workspace> --design <name> --tasks jar   # grade an ex
 By default Claude runs as Claude Code in headless mode (`claude -p`, billed to the Claude subscription it is logged in with). It starts this server from the checkout's sources and gets only its tools: no built-in tools, no user or project settings, an empty working folder, `open_in_openscad` and `export_design` disallowed. `--driver api` calls the Claude API directly instead (needs `ANTHROPIC_API_KEY` with credit, from the environment or a `.env` in the checkout). The two drivers use different system prompts, so compare results of the same driver.
 
 Results land in `bench/results/<date>-<model>-<commit>/` (`result.json`, `report.md` and the final designs). Copy a run you want to compare against into `bench/baselines/`. The report shows the cost per task (for `claude -p` what the usage would cost at API prices).
-
-### Releasing
-
-Set the new version in `package.json` (`npm version X.Y.Z --no-git-tag-version`) and in both places in `server.json`, add a `## X.Y.Z — date` section to the [CHANGELOG](CHANGELOG.md), merge to `main`, then publish a GitHub release `vX.Y.Z`. [`release.yml`](.github/workflows/release.yml) checks versions and CHANGELOG, runs the tests and publishes to npm (Trusted Publishing) and then to the MCP Registry, both through GitHub's OIDC identity without stored tokens. `gh workflow run release.yml` (a dry run by default) checks everything without publishing.
-
-## Background
-
-Successor of the web app vibecad (Next.js, OpenSCAD in WebAssembly, its own model calls). The design guidelines, the snapshot idea and the split between quick preview and final render come from there; the architecture does not.
 
 ## Security
 

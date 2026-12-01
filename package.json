@@ -1,7 +1,7 @@
 {
   "name": "openscad-mcp-v2",
   "version": "1.0.0",
-  "description": "MCP server for OpenSCAD: an AI client writes parametric SCAD code, the server validates, renders, versions, shows it in the OpenSCAD GUI and exports print-ready files (MCP spec v2)",
+  "description": "MCP server for OpenSCAD: describe a 3D-printable part in Claude, Cursor, VS Code or any MCP client and get checked, rendered, versioned parametric SCAD code and a 3MF/STL for your slicer",
   "type": "module",
   "license": "MIT",
   "author": "Jonathan Hornung (https://github.com/JohnnyTheTank)",
@@ -21,7 +21,23 @@
     "cad",
     "3d-printing",
     "3mf",
-    "stl"
+    "stl",
+    "claude",
+    "ai",
+    "llm",
+    "text-to-cad",
+    "parametric",
+    "3d-printer",
+    "bambu-lab",
+    "prusa",
+    "slicer",
+    "cursor",
+    "vscode",
+    "copilot",
+    "codex",
+    "gemini-cli",
+    "windsurf",
+    "chatgpt"
   ],
   "mcpName": "io.github.JohnnyTheTank/openscad-mcp-v2",
   "engines": {

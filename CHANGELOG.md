@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- `openscad-mcp-v2 --check` prints the setup report of `check_setup` in a terminal and exits with 1 when something is missing, so a setup script or coding agent can check the installation without an MCP client.
+- README: a prompt for a coding agent that sets everything up, the ChatGPT desktop app, and one collapsible setup block per client.
+
 ### Fixed
 
 - `analyze_design` and `export_design` no longer call a model that is a single object (a lone extrusion or primitive) "not a closed solid". OpenSCAD checks closedness only after a boolean operation; such a model is now reported as unchecked.
