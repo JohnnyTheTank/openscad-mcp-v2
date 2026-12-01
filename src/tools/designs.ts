@@ -1,0 +1,303 @@
+/** Design tools: list, create, update, read, validate. */
+import type { ServerContext } from "@modelcontextprotocol/server";
+import * as z from "zod/v4";
+import { UserError } from "../errors.js";
+import {
+  type DesignRef,
+  formatValidation,
+  renderViews,
+  type Validation,
+  validate,
+} from "../openscad/engine.js";
+import {
+  applyEdits,
+  createDesign,
+  ensureWorkspace,
+  listDesigns,
+  readDesign,
+  readVersion,
+  type SaveResult,
+  saveDesign,
+  type VersionMeta,
+} from "../workspace/designs.js";
+import { duration, type Image, READ, result, safe, type ToolEnv, WRITE } from "./util.js";
+
+export const designName = z
+  .string()
+  .min(1)
+  .max(80)
+  .describe('Design name, e.g. "broom-holder-28mm". Stored as lower-case letters, digits and dashes.');
+
+const previewArg = z
+  .boolean()
+  .optional()
+  .describe("Attach an isometric preview image when the code is valid. Default: true (server setting).");
+
+/** Says that changes made outside the server were found and kept. */
+export function externalNote(external: VersionMeta | undefined): string | undefined {
+  return external
+    ? `Note: the file had been changed outside this server (e.g. in OpenSCAD's editor). That state was kept as version ${external.version}.`
+    : undefined;
+}
+
+export interface Checked {
+  lines: string[];
+  data: Record<string, unknown>;
+  images: Image[];
+  validation?: Validation;
+}
+
+export function validationData(v: Validation): Record<string, unknown> {
+  return {
+    ok: v.ok,
+    errors: v.errors,
+    warnings: v.warnings,
+    echo: v.echo,
+    duration_ms: v.durationMs,
+    ...(v.failure ? { failure: v.failure } : {}),
+  };
+}
+
+/** Validates a design and, when it is valid and wanted, renders the isometric preview. */
+export async function checkDesign(
+  env: ToolEnv,
+  design: DesignRef,
+  ctx: ServerContext,
+  wantPreview: boolean,
+): Promise<Checked> {
+  let bin: string;
+  try {
+    bin = (await env.openscad()).bin;
+  } catch (e) {
+    return {
+      lines: [`Not validated: ${(e as Error).message}`],
+      data: { validated: false },
+      images: [],
+    };
+  }
+  const signal = ctx.mcpReq.signal;
+  const validation = await validate(bin, design, env.config, { signal });
+  const lines = [formatValidation(validation)];
+  const data: Record<string, unknown> = { validated: true, ...validationData(validation) };
+  const images: Image[] = [];
+  if (validation.ok && wantPreview) {
+    const rendered = await renderViews(bin, design, env.config, { views: ["iso"], mode: "preview", signal });
+    const image = rendered.images[0];
+    if (image) {
+      images.push({ data: image.data, mimeType: "image/png" });
+      lines.push(
+        `Preview attached (isometric, front = −Y at the lower left, ${duration(rendered.report.durationMs)}). Compare it with the request: missing parts, wrong proportions, holes that do not cut through. render_views shows the other sides.`,
+      );
+    } else {
+      // Geometry problems only appear when OpenSCAD builds the shapes.
+      lines.push("The preview render failed:", formatValidation(rendered.report));
+      data.ok = false;
+      data.render_errors = rendered.report.errors;
+    }
+  } else if (!validation.ok) {
+    lines.push("Fix the errors with update_design (targeted edits keep the working parts).");
+  }
+  return { lines, data, images, validation };
+}
+
+function savedData(saved: SaveResult): Record<string, unknown> {
+  return {
+    name: saved.paths.slug,
+    version: saved.saved.version,
+    path: saved.paths.scad,
+    lines: saved.saved.lines,
+    ...(saved.external ? { external_edit_version: saved.external.version } : {}),
+  };
+}
+
+export function registerDesignTools(env: ToolEnv) {
+  const { server, config } = env;
+  const wantPreview = (arg: boolean | undefined) => arg ?? config.preview !== "never";
+
+  server.registerTool(
+    "list_designs",
+    {
+      title: "List designs",
+      description:
+        "OpenSCAD: lists the designs in the workspace with description, latest version number, time of the last change and the path of the .scad file. Most recently changed first.",
+      inputSchema: z.object({}),
+      annotations: READ,
+    },
+    safe(async () => {
+      await ensureWorkspace(config);
+      const designs = await listDesigns(config);
+      const lines = designs.length
+        ? designs.map(
+            (d) =>
+              `- ${d.name} (v${d.version}, changed ${d.updated_at.slice(0, 16).replace("T", " ")} UTC)${d.description ? `: ${d.description}` : ""}`,
+          )
+        : ["No designs yet. create_design starts one."];
+      return result([`Workspace: ${config.workspace}`, ...lines].join("\n"), {
+        workspace: config.workspace,
+        designs,
+      });
+    }),
+  );
+
+  server.registerTool(
+    "create_design",
+    {
+      title: "Create a design",
+      description:
+        "OpenSCAD: saves new SCAD code as a design (version 1), validates it with OpenSCAD and returns errors, warnings and echo output with the affected source lines. A valid design comes back with an isometric preview image. Fails when the name is taken.",
+      inputSchema: z.object({
+        name: designName,
+        code: z.string().min(1).describe("Complete OpenSCAD source of the design."),
+        description: z
+          .string()
+          .max(300)
+          .optional()
+          .describe("One line on what the part is and what it is for."),
+        preview: previewArg,
+      }),
+      annotations: WRITE,
+    },
+    safe(async ({ name, code, description, preview }, ctx) => {
+      await ensureWorkspace(config);
+      const saved = await createDesign(config, { name, code, description });
+      const checked = await checkDesign(env, saved, ctx, wantPreview(preview));
+      return result(
+        [
+          `Created design "${saved.paths.slug}" (version 1, ${saved.saved.lines} lines): ${saved.paths.scad}`,
+          ...checked.lines,
+        ].join("\n"),
+        { ...savedData(saved), ...checked.data },
+        checked.images,
+      );
+    }),
+  );
+
+  server.registerTool(
+    "update_design",
+    {
+      title: "Update a design",
+      description:
+        "OpenSCAD: changes a design and saves the result as a new version, either with `edits` (exact text replacements, the rest of the code stays untouched) or with the complete new `code`. Validates like create_design and returns a preview image when the code is valid. Earlier versions stay available.",
+      inputSchema: z.object({
+        name: designName,
+        edits: z
+          .array(
+            z.object({
+              old_string: z.string().min(1).describe("Exact text in the current code, including whitespace."),
+              new_string: z.string().describe("Replacement text."),
+              replace_all: z
+                .boolean()
+                .optional()
+                .describe("Replace every occurrence instead of exactly one."),
+            }),
+          )
+          .min(1)
+          .max(50)
+          .optional()
+          .describe("Targeted replacements, applied in order. Use this or `code`."),
+        code: z.string().min(1).optional().describe("Complete new source. Use this or `edits`."),
+        note: z.string().max(200).optional().describe("What changed, for the version history."),
+        preview: previewArg,
+      }),
+      annotations: WRITE,
+    },
+    safe(async ({ name, edits, code, note, preview }, ctx) => {
+      if ((edits === undefined) === (code === undefined)) {
+        throw new UserError("Pass either `edits` or `code`, not both and not neither.");
+      }
+      const saved = await saveDesign(config, {
+        name,
+        source: "update",
+        note,
+        code: code ?? ((current) => applyEdits(current, edits!)),
+      });
+      const checked = await checkDesign(env, saved, ctx, wantPreview(preview));
+      return result(
+        [
+          `Saved "${saved.paths.slug}" as version ${saved.saved.version} (${saved.saved.lines} lines${edits ? `, ${edits.length} edit${edits.length === 1 ? "" : "s"}` : ""}).`,
+          externalNote(saved.external),
+          ...checked.lines,
+        ]
+          .filter(Boolean)
+          .join("\n"),
+        { ...savedData(saved), ...checked.data },
+        checked.images,
+      );
+    }),
+  );
+
+  server.registerTool(
+    "get_design",
+    {
+      title: "Read a design",
+      description:
+        "OpenSCAD: returns the current code of a design with its metadata, or the code of one earlier version.",
+      inputSchema: z.object({
+        name: designName,
+        version: z
+          .number()
+          .int()
+          .positive()
+          .optional()
+          .describe("An earlier version; default is the current code."),
+      }),
+      annotations: READ,
+    },
+    safe(async ({ name, version }) => {
+      const design = await readDesign(config, name);
+      const shown =
+        version && version !== design.meta.version ? await readVersion(design.paths, version) : undefined;
+      const code = shown?.code ?? design.code;
+      const head = shown
+        ? `Design "${design.paths.slug}", version ${shown.meta.version} of ${design.meta.version} (${shown.meta.source}${shown.meta.note ? `: ${shown.meta.note}` : ""}). The current code is version ${design.meta.version}.`
+        : `Design "${design.paths.slug}", version ${design.meta.version}: ${design.paths.scad}`;
+      return result(
+        [
+          head,
+          design.meta.description ? `Description: ${design.meta.description}` : undefined,
+          externalNote(design.external),
+          "```scad",
+          code.replace(/\s+$/, ""),
+          "```",
+        ]
+          .filter((l) => l !== undefined)
+          .join("\n"),
+        {
+          name: design.paths.slug,
+          version: shown?.meta.version ?? design.meta.version,
+          latest_version: design.meta.version,
+          description: design.meta.description,
+          path: design.paths.scad,
+          updated_at: design.meta.updated_at,
+          code,
+        },
+      );
+    }),
+  );
+
+  server.registerTool(
+    "validate_design",
+    {
+      title: "Validate a design",
+      description:
+        "OpenSCAD: evaluates the current file of a design without computing geometry and returns errors, warnings and echo output with file, line and the affected source lines. Covers syntax errors, unknown variables and modules and failed asserts; it also sees changes typed in OpenSCAD's editor.",
+      inputSchema: z.object({ name: designName }),
+      annotations: READ,
+    },
+    safe(async ({ name }, ctx) => {
+      const design = await readDesign(config, name);
+      const { bin } = await env.openscad();
+      const validation = await validate(bin, design, config, { signal: ctx.mcpReq.signal });
+      return result(
+        [
+          `Design "${design.paths.slug}", version ${design.meta.version} (checked in ${duration(validation.durationMs)}).`,
+          externalNote(design.external),
+          formatValidation(validation, { maxEcho: 200 }),
+        ]
+          .filter(Boolean)
+          .join("\n"),
+        { name: design.paths.slug, version: design.meta.version, ...validationData(validation) },
+      );
+    }),
+  );
+}

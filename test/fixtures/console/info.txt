@@ -1,0 +1,65 @@
+QObject::startTimer: Timers can only be used with threads started with QThread
+OpenSCAD Version: 2026.10.11 (git 21780e09)
+System information: macOS 26.5.2 arm64 MacBookPro18,3 8 CPUs 16.00 GB RAM 
+User Agent: OpenSCAD/2026.10.11 (git 21780e09) (macOS 26.5.2 arm64 MacBookPro18,3)
+Compiler: Clang "17.0.0 (clang-1700.4.4.1)"
+MinGW build: No
+Debug build: No
+Boost version: 1_92
+Eigen version: 3.4.0
+CGAL version, kernels: 6.2, Cartesian<Gmpq>, Extended_cartesian<Gmpq>
+OpenCSG version: OpenCSG 1.8.2
+Clipper2 version: 1.5.3
+Manifold version: 3.5.2
+Qt version: 6.8.4
+QScintilla version: 2.14.1
+InputDrivers: 
+GLib version: 2.85.0
+lodepng version: 20260102
+libzip version: 1.11.4
+fontconfig version: 2.18.1
+freetype version: 2.13.3
+harfbuzz version: 11.4.1
+cairo version: 1.18.0
+lib3mf version: 2.4.1
+mi-malloc version: 3.3.2
+Features: roof, input-driver-dbus, lazy-union, vertex-object-renderers-indexing, import-function, object-function, predictible-output, vector-swizzle, discretization-by-error, ai-features, unicode-identifiers
+Application Path: /Applications/OpenSCAD.app/Contents/MacOS
+Documents Path: /Users/me/Documents
+User Documents Path: /Users/me/Documents
+Resource Path: /Applications/OpenSCAD.app/Contents/Resources
+User Library Path: /Users/me/Documents/OpenSCAD/libraries
+User Examples Path: /Users/me/Documents/OpenSCAD/examples
+User Config Path: /Users/me/Library/Application Support/OpenSCAD
+Backup Path: /Users/me/Documents/OpenSCAD/backups
+OPENSCADPATH: <not set>
+OpenSCAD library path:
+  /Users/me/Documents/OpenSCAD/libraries
+  /Applications/OpenSCAD.app/Contents/Resources/libraries
+
+OPENSCAD_FONT_PATH: <not set>
+OpenSCAD font path:
+  /System/Library/Assets/com_apple_MobileAsset_Font3
+  /System/Library/Assets/com_apple_MobileAsset_Font4
+  /Users/me/.local/share/fonts
+  /usr/local/share/fonts
+  /usr/share/fonts
+  /Users/me/.fonts
+  /usr/X11/lib/X11/fonts
+  /System/Library/Fonts
+  /Library/Fonts
+  /Users/me/Library/Fonts
+  /System/Library/Fonts/Supplemental
+
+
+GL context creator: CGL (new)
+
+GLAD version: 2.0.4
+OpenGL Version: 2.1 Metal - 90.5
+GL Renderer: Apple M1 Pro
+GL Vendor: Apple
+RGBA(8888), depth(24), stencil(8)
+GL_ARB_framebuffer_object: yes
+GL_EXT_framebuffer_object: yes
+GL_EXT_packed_depth_stencil: yes
+

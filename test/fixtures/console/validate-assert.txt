@@ -1,0 +1,2 @@
+ERROR: Assertion '(w >= 1.2)' failed: "wall too thin" in file assert.scad, line 2
+TRACE: called by 'assert' in file assert.scad, line 2

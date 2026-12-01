@@ -1,0 +1,78 @@
+/** Shared helpers for tool handlers: environment, results, errors. */
+import type { CallToolResult, McpServer, ServerContext } from "@modelcontextprotocol/server";
+import type { Config } from "../config.js";
+import { UserError } from "../errors.js";
+import { ParamError } from "../openscad/args.js";
+import type { OpenScadLocation } from "../openscad/locate.js";
+
+export interface ToolEnv {
+  server: McpServer;
+  config: Config;
+  /** The OpenSCAD executable; rejects with a UserError that says how to install it. */
+  openscad: () => Promise<OpenScadLocation>;
+}
+
+/** Annotation presets. Every tool works on local files only, so `openWorldHint` is false. */
+export const READ = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false,
+} as const;
+/** Adds files or versions; nothing existing is lost. */
+export const WRITE = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: false,
+  openWorldHint: false,
+} as const;
+/** Writes files, and calling it again with the same input leaves the same state. */
+export const WRITE_IDEMPOTENT = { ...WRITE, idempotentHint: true } as const;
+
+export type Image = { data: string; mimeType: string; caption?: string };
+
+export function text(t: string, extra: Partial<CallToolResult> = {}): CallToolResult {
+  return { content: [{ type: "text", text: t }], ...extra };
+}
+
+/**
+ * A tool result: readable text for the model, the same facts as `structuredContent`, and images.
+ *
+ * Some clients hand the model only `structuredContent` when a result has it and drop the content
+ * blocks. The text is therefore mirrored into `structuredContent.message`, and results that carry
+ * images come without `structuredContent`, so the images always arrive.
+ */
+export function result(message: string, data: Record<string, unknown>, images: Image[] = []): CallToolResult {
+  if (images.length === 0) {
+    return { content: [{ type: "text", text: message }], structuredContent: { ...data, message } };
+  }
+  const content: CallToolResult["content"] = [{ type: "text", text: message }];
+  for (const img of images) {
+    if (img.caption) content.push({ type: "text", text: img.caption });
+    content.push({ type: "image", data: img.data, mimeType: img.mimeType });
+  }
+  return { content };
+}
+
+export function toolError(e: unknown): CallToolResult {
+  if (e instanceof UserError || e instanceof ParamError) return text(e.message, { isError: true });
+  if ((e as Error)?.name === "AbortError") return text("The request was cancelled.", { isError: true });
+  console.error("[openscad-mcp-v2] tool failed:", e);
+  return text(`Unexpected error: ${(e as Error)?.message ?? String(e)}`, { isError: true });
+}
+
+/** Wraps a handler so every failure becomes a model-readable `isError` result. */
+export function safe<A>(fn: (args: A, ctx: ServerContext) => Promise<CallToolResult>) {
+  return async (args: A, ctx: ServerContext): Promise<CallToolResult> => {
+    try {
+      return await fn(args, ctx);
+    } catch (e) {
+      return toolError(e);
+    }
+  };
+}
+
+/** "1.2 s" / "340 ms" */
+export function duration(ms: number): string {
+  return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`;
+}

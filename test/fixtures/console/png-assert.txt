@@ -1,0 +1,7 @@
+ERROR: Assertion '(w >= 1.2)' failed: "wall too thin" in file assert.scad, line 2
+TRACE: called by 'assert' in file assert.scad, line 2
+Geometries in cache: 1
+Geometry cache size in bytes: 0
+CGAL Polyhedrons in cache: 0
+CGAL cache size in bytes: 0
+Total rendering time: 0:00:00.098

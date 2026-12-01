@@ -1,0 +1,9 @@
+WARNING: Can't find include file 'does_not_exist.scad'. in file loop.scad, line 2
+WARNING: Can't open library 'BOSL2/nope.scad'. in file loop.scad, line 3
+WARNING: Ignoring unknown variable "missing_size" in file loop.scad, line 1
+WARNING: Ignoring unknown variable "missing_size" in file loop.scad, line 1
+WARNING: Ignoring unknown variable "missing_size" in file loop.scad, line 1
+WARNING: Ignoring unknown variable "missing_size" in file loop.scad, line 1
+WARNING: Ignoring unknown variable "missing_size" in file loop.scad, line 1
+WARNING: variable "b" not specified as parameter in file loop.scad, line 5
+WARNING: Ignoring unknown module 'foo_undefined' in file loop.scad, line 6

@@ -1,0 +1,128 @@
+#!/usr/bin/env node
+// A stand-in for the OpenSCAD CLI. It answers like OpenSCAD does for the handful of calls the
+// server makes, driven by "// FAKE:<marker>" comments in the .scad file. Every call is logged to
+// FAKE_OPENSCAD_LOG as one JSON line.
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+
+const args = process.argv.slice(2);
+if (process.env.FAKE_OPENSCAD_LOG) {
+  appendFileSync(process.env.FAKE_OPENSCAD_LOG, `${JSON.stringify({ args, cwd: process.cwd() })}\n`);
+}
+
+if (args.includes("--version")) {
+  console.error("OpenSCAD version 2099.01.01");
+  process.exit(0);
+}
+if (args.includes("--info")) {
+  const lib = process.env.FAKE_OPENSCAD_LIBS ?? "/nonexistent/libraries";
+  console.log(
+    [
+      "OpenSCAD Version: 2099.01.01 (git fake)",
+      "Manifold version: 9.9.9",
+      `User Library Path: ${lib}`,
+      "OpenSCAD library path:",
+      `  ${lib}`,
+      "",
+      "OPENSCAD_FONT_PATH: <not set>",
+    ].join("\n"),
+  );
+  process.exit(0);
+}
+
+const outputs = [];
+const defines = {};
+let format;
+let summaryFile;
+for (let i = 0; i < args.length; i++) {
+  if (args[i] === "-o") outputs.push(args[++i]);
+  else if (args[i] === "--export-format") format = args[++i];
+  else if (args[i] === "--summary-file") summaryFile = args[++i];
+  else if (args[i] === "-D") {
+    const [k, ...v] = args[++i].split("=");
+    defines[k] = v.join("=");
+  } else if (args[i] === "-O" || args[i] === "--summary") i++;
+}
+const file = args[args.length - 1];
+const code = readFileSync(file, "utf8");
+const has = (marker) => code.includes(`// FAKE:${marker}`);
+const name = path.basename(file);
+
+const toStdout = format === "echo" && outputs[0] === "-";
+const say = (line) => (toStdout ? console.log(line) : console.error(line));
+
+if (has("hang")) {
+  setInterval(() => {}, 1000);
+} else {
+  run();
+}
+
+function run() {
+  if (format === "param") {
+    const parameters = [];
+    for (const line of code.split("\n")) {
+      if (/^\s*module\b/.test(line)) break;
+      const m = /^([A-Za-z_]\w*)\s*=\s*([^;]+);/.exec(line);
+      if (!m) continue;
+      const raw = m[2].trim();
+      const initial =
+        raw === "true" ? true : raw === "false" ? false : /^".*"$/.test(raw) ? JSON.parse(raw) : Number(raw);
+      if (typeof initial === "number" && Number.isNaN(initial)) continue;
+      parameters.push({
+        name: m[1],
+        initial,
+        type: typeof initial === "string" ? "string" : typeof initial === "boolean" ? "boolean" : "number",
+        group: "Parameters",
+      });
+    }
+    console.log(JSON.stringify({ parameters, title: name.replace(/\.scad$/, "") }));
+    process.exit(0);
+  }
+  if (has("syntax")) {
+    say(`ERROR: Parser error: syntax error in file ${name}, line 2`);
+    say(`Can't parse file '${name}'!`);
+    process.exit(1);
+  }
+  if (has("warn")) say(`WARNING: undefined operation (undefined + number) in file ${name}, line 1`);
+  if (has("unknown")) say(`WARNING: Ignoring unknown module 'nope' in file ${name}, line 1`);
+  for (const [k, v] of Object.entries(defines)) say(`ECHO: "${k}", ${v}`);
+  say('ECHO: "fake", 1');
+  if (has("assert")) {
+    // Like the real thing: the message is an ERROR, the exit code stays 0 and files are written.
+    say(`ERROR: Assertion '(wall >= 1.2)' failed: "wall too thin" in file ${name}, line 3`);
+    say(`TRACE: called by 'assert' in file ${name}, line 3`);
+  }
+  if (toStdout) process.exit(0);
+  if (has("empty")) {
+    say("Current top level object is empty.");
+    process.exit(1);
+  }
+  const size = /\/\/ FAKE:size=([\d.]+),([\d.]+),([\d.]+)/.exec(code)?.slice(1).map(Number) ?? [10, 20, 30];
+  const minZ = Number(/\/\/ FAKE:minz=(-?[\d.]+)/.exec(code)?.[1] ?? 0);
+  for (const out of outputs) {
+    if (out.endsWith(".png")) {
+      writeFileSync(out, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]));
+    } else if (out.endsWith(".3mf")) {
+      writeFileSync(out, Buffer.concat([Buffer.from("PK\u0003\u0004"), Buffer.from("fake 3mf")]));
+    } else {
+      writeFileSync(out, Buffer.from("fake stl"));
+    }
+  }
+  if (summaryFile) {
+    writeFileSync(
+      summaryFile,
+      JSON.stringify({
+        geometry: {
+          bounding_box: { min: [0, 0, minZ], max: [size[0], size[1], minZ + size[2]], size },
+          dimensions: 3,
+          facets: 12,
+          vertices: 8,
+          simple: !has("nonmanifold"),
+        },
+        time: { total: 5 },
+      }),
+    );
+  }
+  say("   Top level object is a 3D object (manifold):");
+  process.exit(0);
+}

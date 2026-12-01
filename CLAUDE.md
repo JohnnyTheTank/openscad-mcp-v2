@@ -1,0 +1,21 @@
+# openscad-mcp-v2 — notes for coding agents
+
+Local MCP server for OpenSCAD on `@modelcontextprotocol/server` v2, Zod 4 (`import * as z from "zod/v4"`), Node ≥ 22, ESM, stdio only. The server calls no language model: the MCP client writes the SCAD code, the server stores, validates, renders, versions and exports it. Successor of the web app vibecad.
+
+## Commands
+- `npm test` — unit tests plus integration tests through a real MCP client; OpenSCAD is replaced by `test/helpers/fake-openscad.mjs`. `test/integration/smoke.test.ts` runs against the installed OpenSCAD and is skipped without one.
+- `npm run typecheck`, `npm run lint`, `npm run format`, `npm run build`
+- `npx tsx scripts/call.ts <tool> '<json>' [--images <dir>]` — call one tool in-process with the real OpenSCAD (`--list` shows the tools).
+
+## Rules
+- SDK v2 APIs only: `registerTool/registerResource/registerPrompt`, `serveStdio`. Tools without arguments declare `inputSchema: z.object({})`.
+- Every tool: description starts with "OpenSCAD:" and states facts only (workflow guidance belongs in `INSTRUCTIONS` in `src/server.ts`), all four annotations (`READ`/`WRITE` in `src/tools/util.ts`), handler wrapped in `safe()`, errors as `isError` results with a fix hint (`UserError`).
+- Results go through `result()`: text for the model, the same facts as `structuredContent` with the text mirrored in `message`. Results with images carry no `structuredContent`, because some clients drop content blocks when it is present.
+- OpenSCAD's exit code is not the truth: a failed `assert()` exits with 0 and still writes files. Success is "exit 0 and no ERROR line" (`toReport` in `src/openscad/run.ts`). Warnings that mean a piece is missing (unknown variable/module/function, missing include or library) are promoted to errors in `src/openscad/parse.ts`.
+- OpenSCAD is started with an argument array, never through a shell, inside the design's folder with the bare file name. `--render` takes an optional value, so it is always written `--render=true`. `--export-format` applies to every `-o` of a call: one output file per call.
+- Parameter overrides are typed values (`toScadLiteral` in `src/openscad/args.ts`), never raw expressions.
+- Design names become slugs (`designSlug`); every path is built with `designPaths`/`inWorkspace` and stays inside the workspace.
+- Every saved state is a version (append-only, `src/workspace/designs.ts`). Nothing overwrites a version; restoring adds a new one. A .scad file that differs from the latest version is saved as an `external-edit` version before the next write.
+- Verify CLI behaviour against the installed OpenSCAD, not from memory; console fixtures in `test/fixtures/console/` are real outputs (regenerate them when the OpenSCAD version changes behaviour).
+- Verify visually: after changing rendering, look at the PNGs (`scripts/call.ts … --images`).
+- This repo does not talk to printers. `export_design` ends with a file path; printing is another MCP server's job and needs the user's explicit go-ahead.

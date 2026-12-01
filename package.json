@@ -1,0 +1,63 @@
+{
+  "name": "openscad-mcp-v2",
+  "version": "0.1.0",
+  "description": "MCP server for OpenSCAD: an AI client writes parametric SCAD code, the server validates, renders, versions, shows it in the OpenSCAD GUI and exports print-ready files (MCP spec v2)",
+  "type": "module",
+  "license": "MIT",
+  "author": "Jonathan Hornung (https://github.com/JohnnyTheTank)",
+  "homepage": "https://github.com/JohnnyTheTank/openscad-mcp-v2#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/JohnnyTheTank/openscad-mcp-v2.git"
+  },
+  "bugs": {
+    "url": "https://github.com/JohnnyTheTank/openscad-mcp-v2/issues"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "mcp-server",
+    "openscad",
+    "cad",
+    "3d-printing",
+    "3mf",
+    "stl"
+  ],
+  "mcpName": "io.github.JohnnyTheTank/openscad-mcp-v2",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "openscad-mcp-v2": "dist/index.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsx src/index.ts",
+    "start": "node dist/index.js",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "inspect": "npx @modelcontextprotocol/inspector node dist/index.js",
+    "prepublishOnly": "npm run lint && npm run typecheck && npm test && npm run build"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.4.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.9",
+    "@modelcontextprotocol/client": "^2.4.0",
+    "@types/node": "^26.6.11",
+    "tsup": "^9.0.0",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
