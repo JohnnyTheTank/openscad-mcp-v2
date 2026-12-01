@@ -1,6 +1,8 @@
 # OpenSCAD MCP
 
-**Describe a part to Claude, get a 3MF for your 3D printer: as parametric OpenSCAD code you can open, change and keep.**
+**Describe a part to your AI assistant, get a 3MF for your 3D printer: as parametric OpenSCAD code you can open, change and keep.**
+
+Works with Claude Desktop, Claude Code, Cursor, VS Code (Copilot), Windsurf, Cline, OpenAI Codex, Gemini CLI, Zed and other MCP clients.
 
 [![npm](https://img.shields.io/npm/v/openscad-mcp-v2)](https://www.npmjs.com/package/openscad-mcp-v2)
 [![MCP Registry](https://img.shields.io/badge/MCP_Registry-openscad--mcp--v2-blue)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.JohnnyTheTank/openscad-mcp-v2)
@@ -13,20 +15,20 @@
   <em>"Wall holder for a 28 mm broom handle, two M4 countersunk screws." Rendered by this server, 70 × 38 × 22 mm, fits a Bambu Lab A1 mini.</em>
 </p>
 
-A local [MCP](https://modelcontextprotocol.io) server for [OpenSCAD](https://openscad.org). You describe a part in Claude Desktop, Claude Code or another MCP client. The client writes the OpenSCAD code; this server checks it with OpenSCAD, renders images so the client can see what it built and fix it, shows the model live in your OpenSCAD window, keeps every version and exports a 3MF or STL for your slicer.
+A local [MCP](https://modelcontextprotocol.io) server for [OpenSCAD](https://openscad.org). You describe a part in your MCP client and its AI writes the OpenSCAD code. This server checks the code with OpenSCAD, renders images so the AI can see what it built and fix it, shows the part live in your OpenSCAD window, keeps every version and exports a 3MF or STL for your slicer.
 
 ## Is this for you?
 
 - You have a 3D printer and want **functional parts**: holders, clips, boxes, spacers, replacement knobs, adapters. You don't want to learn CAD for each one.
-- You already use **Claude** (or another MCP client). The server calls no language model and needs **no API key**: your client does the thinking with your existing plan.
+- You already use an **AI assistant with MCP support** ([list above](#openscad-mcp), [setup](#2-add-the-server-to-your-client)). The server calls no language model and needs **no API key**: your client's model does the thinking, on the plan you already have.
 - You want **code, not a frozen mesh**: every size is a named parameter (`handle_d = 28;`), so "make it 2 mm wider" is a one-value change and the file still opens in OpenSCAD's Customizer years later.
-- You want to **see the part before printing**: the client looks at real renders, checks the size against your printer's build volume and fixes its own errors.
+- You want to **see the part before printing**: the AI looks at real renders, checks the size against your printer's build volume and fixes its own errors.
 
 Not a good fit: organic or sculpted shapes (figures, faces, terrain). OpenSCAD builds parts from cubes, cylinders and extrusions, which suits technical parts and not sculptures.
 
 ## Examples
 
-Requests like these, with the code Claude wrote through this server and the images the server rendered. The code is in [`docs/examples/`](docs/examples), including the [broom holder](docs/examples/broom-holder.scad) above.
+Requests like these, with the code the AI wrote through this server (Claude, for these four) and the images the server rendered. The code is in [`docs/examples/`](docs/examples), including the [broom holder](docs/examples/broom-holder.scad) above.
 
 | | | |
 |---|---|---|
@@ -84,7 +86,38 @@ Check that it worked: `check_setup` reports the version and a line like `OpenSCA
 
 ### 2. Add the server to your client
 
-The server is on npm as [`openscad-mcp-v2`](https://www.npmjs.com/package/openscad-mcp-v2); `npx` fetches and starts it, nothing else to install. Set `OPENSCAD_MCP_PRINTERS` to your printers ([profiles](#printer-profiles)).
+The server is on npm as [`openscad-mcp-v2`](https://www.npmjs.com/package/openscad-mcp-v2); `npx` fetches and starts it, nothing else to install. Every client starts it the same way: command `npx`, arguments `-y openscad-mcp-v2`, plus optional [environment variables](#configuration). Set `OPENSCAD_MCP_PRINTERS` to your printers ([profiles](#printer-profiles)). Only the place where this goes differs between clients.
+
+Your client needs to start local (stdio) MCP servers. It should also pass images from tool results to a model that can see them: the server returns renders so the model can check its work. A text-only model still gets errors, sizes and the printer fit.
+
+#### Claude Desktop, Cursor, Windsurf, Cline, Gemini CLI and most other clients
+
+These use an `mcpServers` block:
+
+```json
+{
+  "mcpServers": {
+    "openscad": {
+      "command": "npx",
+      "args": ["-y", "openscad-mcp-v2"],
+      "env": {
+        "OPENSCAD_MCP_WORKSPACE": "~/openscad-designs",
+        "OPENSCAD_MCP_PRINTERS": "a1,a1mini"
+      }
+    }
+  }
+}
+```
+
+| Client | Where |
+|---|---|
+| Claude Desktop | Settings → Developer → Edit Config (`claude_desktop_config.json`) |
+| Cursor | `~/.cursor/mcp.json`, or `.cursor/mcp.json` in a project |
+| Windsurf | `~/.codeium/windsurf/mcp_config.json` (Cascade → MCP → View raw config) |
+| Cline | MCP Servers → Configure MCP Servers (`cline_mcp_settings.json`) |
+| Gemini CLI | `~/.gemini/settings.json`, or `.gemini/settings.json` in a project |
+
+Restart the client after editing the file.
 
 #### Claude Code
 
@@ -97,13 +130,51 @@ claude mcp add openscad \
 
 Add `--scope user` to have it in every project.
 
-#### Claude Desktop
+#### OpenAI Codex (CLI and IDE extension)
 
-`claude_desktop_config.json` (Settings → Developer → Edit Config):
+```bash
+codex mcp add openscad \
+  --env OPENSCAD_MCP_WORKSPACE=~/openscad-designs \
+  --env OPENSCAD_MCP_PRINTERS=a1,a1mini \
+  -- npx -y openscad-mcp-v2
+```
+
+Or by hand in `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.openscad]
+command = "npx"
+args = ["-y", "openscad-mcp-v2"]
+env = { OPENSCAD_MCP_WORKSPACE = "~/openscad-designs", OPENSCAD_MCP_PRINTERS = "a1,a1mini" }
+```
+
+#### VS Code (GitHub Copilot agent mode)
+
+`.vscode/mcp.json` in a project, or **MCP: Open User Configuration** from the command palette. The key is `servers`, not `mcpServers`:
 
 ```json
 {
-  "mcpServers": {
+  "servers": {
+    "openscad": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "openscad-mcp-v2"],
+      "env": {
+        "OPENSCAD_MCP_WORKSPACE": "~/openscad-designs",
+        "OPENSCAD_MCP_PRINTERS": "a1,a1mini"
+      }
+    }
+  }
+}
+```
+
+#### Zed
+
+In Zed's `settings.json` the key is `context_servers`:
+
+```json
+{
+  "context_servers": {
     "openscad": {
       "command": "npx",
       "args": ["-y", "openscad-mcp-v2"],
@@ -254,14 +325,6 @@ npx tsx scripts/call.ts render_views '{"name":"x"}' --images /tmp/out
 ```
 
 Notes for coding agents are in [CLAUDE.md](CLAUDE.md).
-
-### Releasing
-
-Set the new version in `package.json` (`npm version X.Y.Z --no-git-tag-version`) and in both places in `server.json`, add a `## X.Y.Z — date` section to the [CHANGELOG](CHANGELOG.md), merge to `main`, then publish a GitHub release `vX.Y.Z`. [`release.yml`](.github/workflows/release.yml) checks versions and CHANGELOG, runs the tests and publishes to npm (Trusted Publishing) and then to the MCP Registry, both through GitHub's OIDC identity without stored tokens. `gh workflow run release.yml` (a dry run by default) checks everything without publishing.
-
-## Background
-
-Successor of the web app vibecad (Next.js, OpenSCAD in WebAssembly, its own model calls). The design guidelines, the snapshot idea and the split between quick preview and final render come from there; the architecture does not.
 
 ## Security
 

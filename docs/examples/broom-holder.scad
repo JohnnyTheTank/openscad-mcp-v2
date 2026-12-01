@@ -60,9 +60,8 @@ module ring() {
       cylinder(d = ring_wall, h = height);
 }
 
-difference() {
-  union() { plate(); ring(); }
-  // keep the screw heads reachable through the neck
-  for (x = [-hole_x, hole_x]) translate([x, 0.01, height / 2]) rotate([90, 0, 0])
-    cylinder(d = head_d + 1, h = plate_t + standoff + 30, $fn = 48) ;
-}
+// the screw holes sit outside the ring, so the countersinks stay reachable from the front
+assert(hole_x - head_d / 2 > outer_r, "screw heads would hit the ring: make plate_w larger");
+
+plate();
+ring();

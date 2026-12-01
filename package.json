@@ -1,7 +1,7 @@
 {
   "name": "openscad-mcp-v2",
   "version": "1.0.0",
-  "description": "MCP server for OpenSCAD: describe a 3D-printable part to Claude or another AI client and get checked, rendered, versioned parametric SCAD code and a 3MF/STL for your slicer",
+  "description": "MCP server for OpenSCAD: describe a 3D-printable part in Claude, Cursor, VS Code or any MCP client and get checked, rendered, versioned parametric SCAD code and a 3MF/STL for your slicer",
   "type": "module",
   "license": "MIT",
   "author": "Jonathan Hornung (https://github.com/JohnnyTheTank)",
@@ -30,7 +30,13 @@
     "3d-printer",
     "bambu-lab",
     "prusa",
-    "slicer"
+    "slicer",
+    "cursor",
+    "vscode",
+    "copilot",
+    "codex",
+    "gemini-cli",
+    "windsurf"
   ],
   "mcpName": "io.github.JohnnyTheTank/openscad-mcp-v2",
   "engines": {
