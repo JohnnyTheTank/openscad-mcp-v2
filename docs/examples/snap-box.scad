@@ -33,8 +33,8 @@ module box() {
   difference() {
     rbox(outer_w, outer_d, inner_h + wall, corner_r);
     translate([0, 0, wall]) rbox(inner_w, inner_d, inner_h + 1, max(corner_r - wall, 0.5));
-    // groove for the snap bead
-    translate([0, 0, wall + inner_h - lip_h / 2])
+    // groove for the snap bead, centred where the lid's bead sits when the lid is on
+    translate([0, 0, wall + inner_h - lip_h / 2 - bead * 0.75])
       rbox(inner_w + 2 * bead, inner_d + 2 * bead, bead * 1.5, max(corner_r - wall, 0.5));
   }
 }

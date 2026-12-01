@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.JohnnyTheTank/openscad-mcp-v2",
   "title": "OpenSCAD MCP V2",
-  "description": "Describe a part to Claude, get checked parametric OpenSCAD code and a 3MF/STL for 3D printing.",
+  "description": "Describe a part to your AI client, get checked parametric OpenSCAD code and a 3MF/STL to print.",
   "repository": {
     "url": "https://github.com/JohnnyTheTank/openscad-mcp-v2",
     "source": "github"
