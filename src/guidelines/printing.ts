@@ -26,23 +26,29 @@ Printing is not part of this server. Hand the exported file path to the user or 
 
 ## Code structure
 
-Every dimension is a variable at the top, with unit and purpose as a comment. No magic numbers inside modules.
+Every dimension is a variable at the top, with purpose and unit in a comment above it. No magic numbers inside modules.
 
 \`\`\`scad
 // Broom holder for a 28 mm handle, screwed to the wall with two M4 countersunk screws.
 
 // === MAIN PARAMETERS ===
 /* [Handle] */
-handle_diameter = 28;     // [15:0.5:50] Diameter of the handle (mm)
-grip_clearance = 0.4;     // Extra room around the handle (mm)
+// Diameter of the handle (mm)
+handle_diameter = 28; // [15:0.5:50]
+// Extra room around the handle (mm)
+grip_clearance = 0.4;
 
 /* [Body] */
-wall_thickness = 4;       // [2:0.5:8] Wall thickness of the clip (mm)
-plate_thickness = 5;      // Thickness of the wall plate (mm)
+// Wall thickness of the clip (mm)
+wall_thickness = 4; // [2:0.5:8]
+// Thickness of the wall plate (mm)
+plate_thickness = 5;
 
 /* [Screws] */
-screw_diameter = 4;       // Nominal screw size, M4 (mm)
-screw_head_diameter = 8;  // Countersunk head, DIN 7991 M4 (mm)
+// Nominal screw size, M4 (mm)
+screw_diameter = 4;
+// Countersunk head, DIN 7991 M4 (mm)
+screw_head_diameter = 8;
 
 // === DERIVED VALUES ===
 inner_diameter = handle_diameter + grip_clearance;
@@ -73,7 +79,8 @@ difference() {
 
 - Sections in this order: MAIN PARAMETERS, DERIVED VALUES, QUALITY, CHECKS, MODULES, ASSEMBLY.
 - Descriptive names: \`handle_diameter\`, \`mounting_hole_spacing\`, \`wall_thickness\`. Millimetres and degrees.
-- Parameters are plain literals, one per line, before the first module. Then OpenSCAD's Customizer and \`set_parameters\` can change them. \`// [min:step:max]\` or \`// [a, b, c]\` before the description gives the Customizer a slider or a list; \`/* [Group] */\` groups them.
+- Parameters are plain literals (numbers, strings, booleans, lists of numbers), one per line, before the first module. Then OpenSCAD's Customizer and \`set_parameters\` can change them.
+- Customizer syntax: the description is a comment on the line **above** the parameter. A comment after the value holds only a range \`// [min:step:max]\` or a list of choices \`// [a, b, c]\`; any other text there disables it. \`/* [Group] */\` starts a group, \`/* [Hidden] */\` hides what follows.
 - Everything that depends on other values is a derived value, not a second parameter.
 - One module per functional piece; build the part at the end from modules.
 - \`$fn = $preview ? 32 : 96;\` keeps previews fast and exports smooth. Never set a high \`$fn\` unconditionally.

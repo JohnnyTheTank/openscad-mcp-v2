@@ -3,8 +3,11 @@ import type { ServerContext } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { UserError } from "../errors.js";
 import {
+  type DesignParameter,
   type DesignRef,
+  formatParameter,
   formatValidation,
+  readParameters,
   renderViews,
   type Validation,
   validate,
@@ -245,7 +248,7 @@ export function registerDesignTools(env: ToolEnv) {
     {
       title: "Read a design",
       description:
-        "OpenSCAD: returns the current code of a design with its metadata, or the code of one earlier version.",
+        "OpenSCAD: returns the current code of a design with its metadata and its parameters (name, value, range, description), or the code of one earlier version.",
       inputSchema: z.object({
         name: designName,
         version: z
@@ -257,7 +260,7 @@ export function registerDesignTools(env: ToolEnv) {
       }),
       annotations: READ,
     },
-    safe(async ({ name, version }) => {
+    safe(async ({ name, version }, ctx) => {
       const design = await readDesign(config, name);
       const shown =
         version && version !== design.meta.version ? await readVersion(design.paths, version) : undefined;
@@ -265,6 +268,15 @@ export function registerDesignTools(env: ToolEnv) {
       const head = shown
         ? `Design "${design.paths.slug}", version ${shown.meta.version} of ${design.meta.version} (${shown.meta.source}${shown.meta.note ? `: ${shown.meta.note}` : ""}). The current code is version ${design.meta.version}.`
         : `Design "${design.paths.slug}", version ${design.meta.version}: ${design.paths.scad}`;
+      // Parameters describe the current file, so they are left out for an old version.
+      let parameters: DesignParameter[] = [];
+      if (!shown) {
+        const bin = await env.openscad().then(
+          (l) => l.bin,
+          () => undefined,
+        );
+        if (bin) parameters = await readParameters(bin, design, config, ctx.mcpReq.signal);
+      }
       return result(
         [
           head,
@@ -273,6 +285,9 @@ export function registerDesignTools(env: ToolEnv) {
           "```scad",
           code.replace(/\s+$/, ""),
           "```",
+          ...(parameters.length
+            ? ["Parameters (set_parameters changes them):", ...parameters.map(formatParameter)]
+            : []),
         ]
           .filter((l) => l !== undefined)
           .join("\n"),
@@ -284,6 +299,7 @@ export function registerDesignTools(env: ToolEnv) {
           path: design.paths.scad,
           updated_at: design.meta.updated_at,
           code,
+          ...(parameters.length ? { parameters } : {}),
         },
       );
     }),

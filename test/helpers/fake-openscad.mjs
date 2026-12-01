@@ -121,8 +121,8 @@ function run() {
           bounding_box: { min: [0, 0, minZ], max: [size[0], size[1], minZ + size[2]], size },
           dimensions: 3,
           facets: 12,
-          vertices: 8,
-          simple: !has("nonmanifold"),
+          // Like the real thing: an open mesh comes back without "simple" and "vertices".
+          ...(has("nonmanifold") ? { convex: false } : { vertices: 8, simple: true }),
         },
         time: { total: 5 },
       }),

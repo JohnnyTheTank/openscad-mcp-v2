@@ -1,9 +1,20 @@
 /** What the tools ask OpenSCAD to do with a design: validate it and render images of it. */
-import { mkdir, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, stat } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import type { Config } from "../config.js";
 import type { DesignPaths } from "../workspace/paths.js";
-import { imageArgs, type Params, type RenderMode, type ViewName, validateArgs } from "./args.js";
+import {
+  type ExportFormat,
+  exportArgs,
+  imageArgs,
+  type Params,
+  type ParamValue,
+  paramArgs,
+  type RenderMode,
+  type ViewName,
+  validateArgs,
+} from "./args.js";
 import { type Diagnostic, withSourceExcerpts } from "./parse.js";
 import { type RunReport, runOpenScad, toReport } from "./run.js";
 
@@ -175,4 +186,150 @@ export async function renderViews(
     images: runs.flatMap((r) => (r.data ? [{ view: r.view, file: r.file, data: r.data }] : [])),
     mode: opts.mode,
   };
+}
+
+/** A parameter OpenSCAD's Customizer would offer for the design. */
+export interface DesignParameter {
+  name: string;
+  type: "number" | "string" | "boolean";
+  /** Current default in the file; a list for vector parameters. */
+  initial: ParamValue;
+  caption?: string;
+  group?: string;
+  min?: number;
+  max?: number;
+  step?: number;
+  options?: { name: string; value: number | string }[];
+}
+
+/** "handle_diameter = 28 (number, 15 … 50, step 0.5) — Diameter of the handle (mm)" */
+export function formatParameter(p: DesignParameter): string {
+  const facts: string[] = [Array.isArray(p.initial) ? "list" : p.type];
+  if (p.min !== undefined || p.max !== undefined) {
+    facts.push(
+      `${p.min ?? "…"} … ${p.max ?? "…"}${p.step !== undefined && p.step !== 1 ? `, step ${p.step}` : ""}`,
+    );
+  }
+  if (p.options?.length) facts.push(`one of ${p.options.map((o) => JSON.stringify(o.value)).join(", ")}`);
+  return `- ${p.name} = ${JSON.stringify(p.initial)} (${facts.join(", ")})${p.caption ? ` — ${p.caption}` : ""}`;
+}
+
+/**
+ * The design's customizer parameters, as OpenSCAD itself reads them: plain literals at the top of
+ * the file, before the first module. Empty when the file cannot be parsed.
+ */
+export async function readParameters(
+  bin: string,
+  design: DesignRef,
+  config: Pick<Config, "previewTimeoutMs">,
+  signal?: AbortSignal,
+): Promise<DesignParameter[]> {
+  const run = await runOpenScad(bin, {
+    args: paramArgs(scadFileName(design.paths)),
+    cwd: design.paths.dir,
+    timeoutMs: config.previewTimeoutMs,
+    signal,
+  });
+  try {
+    const start = run.stdout.indexOf("{");
+    const parsed = JSON.parse(run.stdout.slice(start)) as { parameters?: DesignParameter[] };
+    return (parsed.parameters ?? []).filter((p) => typeof p?.name === "string");
+  } catch {
+    return [];
+  }
+}
+
+export interface Geometry {
+  /** Extent in mm: [x, y, z]. */
+  size: [number, number, number];
+  min: [number, number, number];
+  max: [number, number, number];
+  facets?: number;
+  vertices?: number;
+  /** OpenSCAD built one closed (manifold) solid. False for open or self-touching meshes. */
+  closed: boolean;
+}
+
+export interface BuildOutcome {
+  report: Validation;
+  /** Set when the model was built. */
+  geometry?: Geometry;
+  /** The written file; present only when the build succeeded. */
+  file?: string;
+  bytes?: number;
+}
+
+type Vec3 = [number, number, number];
+const isVec3 = (v: unknown): v is Vec3 =>
+  Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === "number" && Number.isFinite(n));
+
+/** Reads the geometry block of OpenSCAD's `--summary-file` JSON. */
+export function parseSummary(text: string): Geometry | undefined {
+  try {
+    const g = (JSON.parse(text) as { geometry?: Record<string, unknown> }).geometry;
+    const box = g?.bounding_box as { min?: unknown; max?: unknown; size?: unknown } | undefined;
+    if (!g || !box || !isVec3(box.min) || !isVec3(box.max) || !isVec3(box.size)) return undefined;
+    return {
+      size: box.size,
+      min: box.min,
+      max: box.max,
+      ...(typeof g.facets === "number" ? { facets: g.facets } : {}),
+      ...(typeof g.vertices === "number" ? { vertices: g.vertices } : {}),
+      // Open meshes come back as a plain polygon soup without the "simple" flag.
+      closed: g.simple === true,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Full render of the design into one 3MF or STL file, with the measured geometry. This is the
+ * expensive step: final $fn, real booleans. Used by analyze_design (into a temporary file) and
+ * export_design.
+ */
+export async function buildModel(
+  bin: string,
+  design: DesignRef,
+  config: Pick<Config, "renderTimeoutMs">,
+  opts: { out: string; format: ExportFormat; params?: Params; title?: string; signal?: AbortSignal },
+): Promise<BuildOutcome> {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), "openscad-mcp-"));
+  const summaryFile = path.join(tmp, "summary.json");
+  try {
+    await mkdir(path.dirname(opts.out), { recursive: true });
+    // Build next to the target and rename, so a failed run never leaves half a file behind.
+    const partial = path.join(path.dirname(opts.out), `.${path.basename(opts.out)}.${process.pid}.partial`);
+    const run = await runOpenScad(bin, {
+      args: exportArgs({
+        file: scadFileName(design.paths),
+        out: partial,
+        format: opts.format,
+        summaryFile,
+        title: opts.title,
+        params: opts.params,
+      }),
+      cwd: design.paths.dir,
+      timeoutMs: config.renderTimeoutMs,
+      signal: opts.signal,
+    });
+    const report = toReport(run, config.renderTimeoutMs);
+    const geometry = parseSummary(await readFile(summaryFile, "utf8").catch(() => ""));
+    const size = await stat(partial).then(
+      (s) => s.size,
+      () => 0,
+    );
+    if (report.ok && (size === 0 || !geometry)) {
+      report.ok = false;
+      report.errors.push({ severity: "error", message: "OpenSCAD finished but produced no model." });
+    }
+    if (!report.ok) {
+      await rm(partial, { force: true });
+      return { report: annotate(report, design), ...(geometry ? { geometry } : {}) };
+    }
+    await rename(partial, opts.out);
+    return { report: annotate(report, design), geometry, file: opts.out, bytes: size };
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
 }

@@ -1,0 +1,188 @@
+import { readdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { type Connected, connect, type TestEnv, testEnv } from "../helpers.js";
+
+let env: TestEnv;
+let mcp: Connected;
+
+const CODE = `// Bracket
+// Width (mm)
+width = 40; // [10:1:200]
+// Label text
+label = "A";
+height = 10;
+
+// PRINT ORIENTATION: flat side on the bed.
+module body() { cube([width, 20, height]); }
+body();
+`;
+
+beforeEach(async () => {
+  env = await testEnv();
+  mcp = await connect(env.config);
+  await mcp.call("create_design", { name: "part", code: CODE, description: "A bracket", preview: false });
+});
+afterEach(async () => {
+  await mcp.close();
+  await env.cleanup();
+});
+
+describe("versions", () => {
+  it("lists what happened to a design, newest first", async () => {
+    await mcp.call("update_design", {
+      name: "part",
+      edits: [{ old_string: "height = 10;", new_string: "height = 12;" }],
+      note: "taller",
+      preview: false,
+    });
+    await writeFile(path.join(env.config.workspace, "part", "part.scad"), `${CODE}// typed by hand\n`);
+    const r = await mcp.call("list_versions", { name: "part" });
+    expect(r.text).toContain('Design "part": 3 versions.');
+    const lines = r.text.split("\n").slice(1);
+    expect(lines[0]).toMatch(
+      /^- v3 \(current\) .* external-edit, 11 lines — Changed outside the MCP server$/,
+    );
+    expect(lines[1]).toMatch(/^- v2 .* update, 10 lines — taller$/);
+    expect(lines[2]).toMatch(/^- v1 .* create, 10 lines — A bracket$/);
+    expect((r.data!.versions as { version: number }[]).map((v) => v.version)).toEqual([3, 2, 1]);
+  });
+
+  it("restores an old version as a new one and keeps everything in between", async () => {
+    await mcp.call("update_design", { name: "part", code: "sphere(5);", preview: false });
+    const r = await mcp.call("restore_version", { name: "part", version: 1 });
+    expect(r.text).toContain(
+      'Restored version 1 of "part" as version 3. Version 2 and the ones before it stay available.',
+    );
+    expect(r.text).toContain("OpenSCAD: OK");
+    expect(r.images).toHaveLength(1);
+    expect((await mcp.call("get_design", { name: "part" })).data?.code).toBe(CODE);
+    expect((await mcp.call("get_design", { name: "part", version: 2 })).data?.code).toBe("sphere(5);");
+    expect((await mcp.call("list_versions", { name: "part" })).text).toContain("restore of v1");
+    expect(
+      (await readdir(path.join(env.config.workspace, "part", "versions"))).filter((f) => f.endsWith(".scad")),
+    ).toHaveLength(3);
+  });
+
+  it("explains a version that does not exist, and a restore that changes nothing", async () => {
+    const missing = await mcp.call("restore_version", { name: "part", version: 7 });
+    expect(missing.isError).toBe(true);
+    expect(missing.text).toContain("has no version 7. Versions: 1–1.");
+    const same = await mcp.call("restore_version", { name: "part", version: 1 });
+    expect(same.isError).toBe(true);
+    expect(same.text).toContain("already has exactly this code");
+  });
+});
+
+describe("set_parameters", () => {
+  it("lists the parameters when called without values, and get_design shows them too", async () => {
+    const r = await mcp.call("set_parameters", { name: "part" });
+    expect(r.text).toContain("- width = 40 (number)");
+    expect(r.text).toContain('- label = "A" (string)');
+    expect((r.data!.parameters as { name: string }[]).map((p) => p.name)).toEqual([
+      "width",
+      "label",
+      "height",
+    ]);
+    expect((await mcp.call("get_design", { name: "part" })).text).toContain(
+      "Parameters (set_parameters changes them):\n- width = 40",
+    );
+  });
+
+  it("changes the values in the file as a new version, leaving the rest alone", async () => {
+    const r = await mcp.call("set_parameters", {
+      name: "part",
+      params: { width: 55, label: "B" },
+      preview: false,
+    });
+    expect(r.text).toContain('Saved "part" as version 2: width: 40 → 55, label: "A" → "B".');
+    expect(r.data).toMatchObject({
+      version: 2,
+      ok: true,
+      changes: [
+        { name: "width", from: "40", to: "55" },
+        { name: "label", from: '"A"', to: '"B"' },
+      ],
+    });
+    const code = await readFile(path.join(env.config.workspace, "part", "part.scad"), "utf8");
+    expect(code).toBe(CODE.replace("width = 40;", "width = 55;").replace('label = "A";', 'label = "B";'));
+    expect((await mcp.call("list_versions", { name: "part" })).text).toContain(
+      "set-parameters, 10 lines — width: 40 → 55",
+    );
+  });
+
+  it("refuses unknown parameters, wrong types and unchanged values", async () => {
+    const unknown = await mcp.call("set_parameters", { name: "part", params: { depth: 5 } });
+    expect(unknown.isError).toBe(true);
+    expect(unknown.text).toContain('"depth" is not a parameter of "part"');
+    expect(unknown.text).toContain("- width = 40");
+    const wrong = await mcp.call("set_parameters", { name: "part", params: { width: "wide" } });
+    expect(wrong.text).toContain('Parameter "width" is a number, but the new value is a string.');
+    const same = await mcp.call("set_parameters", { name: "part", params: { width: 40 } });
+    expect(same.text).toContain("already have these values");
+    expect((await mcp.call("get_design", { name: "part" })).data?.version).toBe(1);
+  });
+});
+
+describe("analyze_design", () => {
+  it("measures the model and checks every configured printer", async () => {
+    await mcp.call("update_design", {
+      name: "part",
+      code: `${CODE}// FAKE:size=200,84,24\n`,
+      preview: false,
+    });
+    const r = await mcp.call("analyze_design", { name: "part" });
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain("Size: 200 × 84 × 24 mm (X × Y × Z).");
+    expect(r.text).toContain("Bambu Lab A1 [a1] 256 × 256 × 256 mm: fits.");
+    expect(r.text).toContain("Bambu Lab A1 mini [a1mini] 180 × 180 × 180 mm: DOES NOT FIT");
+    expect(r.text).toContain("Print orientation (from the code): flat side on the bed.");
+    expect(r.data).toMatchObject({ size_mm: [200, 84, 24], fits_all: false, closed_solid: true, ok: true });
+
+    // A full render into a temporary file; nothing is left in the design's folder.
+    const call = (await env.calls()).at(-1)!;
+    expect(call.args.slice(2, 4)).toEqual(["--export-format", "3mf"]);
+    expect(call.args).toContain("--summary-file");
+    expect(await readdir(path.join(env.config.workspace, "part"))).not.toContain("exports");
+  });
+
+  it("checks one named printer and analyzes a variant", async () => {
+    await mcp.call("update_design", {
+      name: "part",
+      code: `${CODE}// FAKE:size=200,84,24\n`,
+      preview: false,
+    });
+    const r = await mcp.call("analyze_design", {
+      name: "part",
+      printer: "300x300x300",
+      params: { width: 250 },
+    });
+    expect(r.text).toContain("300 × 300 × 300 mm [300x300x300] 300 × 300 × 300 mm: fits.");
+    expect(r.text).not.toContain("A1 mini");
+    expect(r.text).toContain("Analyzed with parameter overrides: width.");
+    expect((await env.calls()).at(-1)!.args.join(" ")).toContain("-D width=250");
+    const bad = await mcp.call("analyze_design", { name: "part", printer: "nope" });
+    expect(bad.isError).toBe(true);
+    expect(bad.text).toContain('Unknown printer "nope"');
+  });
+
+  it("warns about a floating part and an open mesh", async () => {
+    await mcp.call("update_design", {
+      name: "part",
+      code: `${CODE}// FAKE:minz=3\n// FAKE:nonmanifold\n`,
+      preview: false,
+    });
+    const r = await mcp.call("analyze_design", { name: "part" });
+    expect(r.text).toContain("The mesh is not a closed solid");
+    expect(r.text).toContain("The part starts at z = 3 mm, above the bed.");
+    expect(r.data?.geometry_warnings).toHaveLength(2);
+  });
+
+  it("returns the errors when the model cannot be built", async () => {
+    await mcp.call("update_design", { name: "part", code: "x = 1; // FAKE:empty\n", preview: false });
+    const r = await mcp.call("analyze_design", { name: "part" });
+    expect(r.text).toContain("Current top level object is empty.");
+    expect(r.text).toContain("No geometry to analyze.");
+    expect(r.data).toMatchObject({ ok: false });
+  });
+});

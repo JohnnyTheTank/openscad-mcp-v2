@@ -1,0 +1,169 @@
+/** Version history: list_versions, restore_version, and set_parameters (a change that is not an edit). */
+import * as z from "zod/v4";
+import { UserError } from "../errors.js";
+import type { ParamValue } from "../openscad/args.js";
+import { type DesignParameter, formatParameter, readParameters } from "../openscad/engine.js";
+import { listVersions, readDesign, readVersion, saveDesign } from "../workspace/designs.js";
+import { rewriteParameters } from "../workspace/params.js";
+import { checkDesign, designName, externalNote } from "./designs.js";
+import { paramsArg, READ, result, safe, type ToolEnv, WRITE } from "./util.js";
+
+/** Checks a new value against what the parameter is. Returns a note for values outside the slider range. */
+function checkValue(p: DesignParameter, value: ParamValue): string | undefined {
+  const expected = Array.isArray(p.initial) ? "list" : p.type;
+  const got = Array.isArray(value) ? "list" : typeof value;
+  if (expected !== got) {
+    throw new UserError(`Parameter "${p.name}" is a ${expected}, but the new value is a ${got}.`);
+  }
+  if (p.options?.length && !p.options.some((o) => o.value === value)) {
+    throw new UserError(
+      `Parameter "${p.name}" only allows ${p.options.map((o) => JSON.stringify(o.value)).join(", ")}. For another value change the code with update_design.`,
+    );
+  }
+  if (
+    typeof value === "number" &&
+    ((p.min !== undefined && value < p.min) || (p.max !== undefined && value > p.max))
+  ) {
+    return `${p.name} = ${value} is outside the range ${p.min ?? "…"} … ${p.max ?? "…"} the code gives for it.`;
+  }
+  return undefined;
+}
+
+export function registerVersionTools(env: ToolEnv) {
+  const { server, config } = env;
+  const wantPreview = (arg: boolean | undefined) => arg ?? config.preview !== "never";
+
+  server.registerTool(
+    "list_versions",
+    {
+      title: "List versions",
+      description:
+        "OpenSCAD: lists the saved versions of a design, newest first, with time, origin (create, update, set-parameters, restore, external-edit), note and size. Every change through this server is a version; changes typed in OpenSCAD's editor are recorded as external-edit.",
+      inputSchema: z.object({ name: designName }),
+      annotations: READ,
+    },
+    safe(async ({ name }) => {
+      const design = await readDesign(config, name);
+      const versions = (await listVersions(design.paths)).reverse();
+      const lines = versions.map((v) => {
+        const what = v.source === "restore" && v.restored_from ? `restore of v${v.restored_from}` : v.source;
+        return `- v${v.version}${v.version === design.meta.version ? " (current)" : ""}  ${v.created_at.slice(0, 16).replace("T", " ")} UTC  ${what}, ${v.lines} lines${v.note ? ` — ${v.note}` : ""}`;
+      });
+      return result(
+        [
+          `Design "${design.paths.slug}": ${versions.length} version${versions.length === 1 ? "" : "s"}.`,
+          ...lines,
+        ].join("\n"),
+        { name: design.paths.slug, current_version: design.meta.version, versions },
+      );
+    }),
+  );
+
+  server.registerTool(
+    "restore_version",
+    {
+      title: "Restore a version",
+      description:
+        "OpenSCAD: makes an earlier version the current code of a design again. The restored code is saved as a new version, so the versions in between stay available. Validates the result and returns an image like update_design.",
+      inputSchema: z.object({
+        name: designName,
+        version: z.number().int().positive().describe("The version to bring back (see list_versions)."),
+        preview: z.boolean().optional().describe("Attach an image of the restored model. Default: true."),
+      }),
+      annotations: WRITE,
+    },
+    safe(async ({ name, version, preview }, ctx) => {
+      const before = await readDesign(config, name);
+      const old = await readVersion(before.paths, version);
+      const saved = await saveDesign(config, {
+        name,
+        source: "restore",
+        restored_from: version,
+        note: `Restored version ${version}`,
+        code: old.code,
+      });
+      const checked = await checkDesign(env, saved, ctx, wantPreview(preview));
+      return result(
+        [
+          `Restored version ${version} of "${saved.paths.slug}" as version ${saved.saved.version}. Version ${before.meta.version} and the ones before it stay available.`,
+          externalNote(before.external),
+          ...checked.lines,
+        ]
+          .filter(Boolean)
+          .join("\n"),
+        { name: saved.paths.slug, version: saved.saved.version, restored_from: version, ...checked.data },
+        checked.images,
+      );
+    }),
+  );
+
+  server.registerTool(
+    "set_parameters",
+    {
+      title: "Set parameters",
+      description:
+        "OpenSCAD: changes the default values of a design's parameters in the file (the plain assignments at the top that OpenSCAD's Customizer also offers) and saves the result as a new version. Only the values change; code and comments stay as they are. Called without `params` it lists the parameters with type, current value, range and description.",
+      inputSchema: z.object({
+        name: designName,
+        params: paramsArg,
+        preview: z.boolean().optional().describe("Attach an image of the changed model. Default: true."),
+      }),
+      annotations: WRITE,
+    },
+    safe(async ({ name, params, preview }, ctx) => {
+      const design = await readDesign(config, name);
+      const { bin } = await env.openscad();
+      const known = await readParameters(bin, design, config, ctx.mcpReq.signal);
+      const listing = known.length
+        ? ["Parameters:", ...known.map(formatParameter)]
+        : [
+            "This design has no parameters OpenSCAD recognises: they must be plain values (numbers, strings, booleans, lists) assigned at the top of the file, before the first module.",
+          ];
+      if (!params || Object.keys(params).length === 0) {
+        return result(
+          [`Design "${design.paths.slug}", version ${design.meta.version}.`, ...listing].join("\n"),
+          {
+            name: design.paths.slug,
+            version: design.meta.version,
+            parameters: known,
+          },
+        );
+      }
+      const notes: string[] = [];
+      for (const [key, value] of Object.entries(params)) {
+        const p = known.find((k) => k.name === key);
+        if (!p) {
+          throw new UserError(
+            `"${key}" is not a parameter of "${design.paths.slug}". ${listing.join("\n")}\nOther values are changed with update_design.`,
+          );
+        }
+        const note = checkValue(p, value);
+        if (note) notes.push(note);
+      }
+      const rewritten = rewriteParameters(design.code, params);
+      if (rewritten.changes.length === 0) {
+        throw new UserError("The parameters already have these values. Nothing was changed.");
+      }
+      const summary = rewritten.changes.map((c) => `${c.name}: ${c.from} → ${c.to}`).join(", ");
+      const saved = await saveDesign(config, {
+        name,
+        source: "set-parameters",
+        note: summary.slice(0, 200),
+        code: () => rewritten.code,
+      });
+      const checked = await checkDesign(env, saved, ctx, wantPreview(preview));
+      return result(
+        [
+          `Saved "${saved.paths.slug}" as version ${saved.saved.version}: ${summary}.`,
+          ...notes.map((n) => `Note: ${n}`),
+          externalNote(design.external),
+          ...checked.lines,
+        ]
+          .filter(Boolean)
+          .join("\n"),
+        { name: saved.paths.slug, version: saved.saved.version, changes: rewritten.changes, ...checked.data },
+        checked.images,
+      );
+    }),
+  );
+}

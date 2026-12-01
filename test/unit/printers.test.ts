@@ -45,6 +45,16 @@ describe("checkFit", () => {
     expect(checkFit([200, 240, 10], mk4)).toMatchObject({ fits: true, fits_rotated: true });
   });
 
+  it("finds a diagonal position for long, narrow parts", () => {
+    const r = checkFit([200, 30, 20], mini);
+    expect(r.fits).toBe(false);
+    expect(r.diagonal_angle).toBeGreaterThan(20);
+    expect(r.diagonal_angle).toBeLessThan(70);
+    // 250 mm is longer than the bed's diagonal (254 mm) allows for a part 30 mm wide.
+    expect(checkFit([250, 30, 20], mini).diagonal_angle).toBeUndefined();
+    expect(checkFit([200, 30, 190], mini).diagonal_angle).toBeUndefined();
+  });
+
   it("says which side is too long", () => {
     const r = checkFit([200, 50, 190], mini);
     expect(r.fits).toBe(false);

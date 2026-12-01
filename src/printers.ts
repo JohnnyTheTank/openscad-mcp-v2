@@ -92,6 +92,11 @@ export interface FitResult {
   fits_rotated: boolean;
   /** The sides that are too long, e.g. "X 300 mm > 256 mm"; empty when it fits. */
   exceeds: string[];
+  /**
+   * When the part fits neither way: the angle around Z (degrees) at which its bounding box would
+   * still fit on the bed, lying diagonally. Undefined when no angle works.
+   */
+  diagonal_angle?: number;
 }
 
 const round = (n: number) => Math.round(n * 100) / 100;
@@ -111,6 +116,15 @@ export function checkFit(size: [number, number, number], printer: PrinterProfile
     if (long > bedLong) exceeds.push(`longest footprint side ${round(long)} mm > ${bedLong} mm`);
     if (short > bedShort) exceeds.push(`shorter footprint side ${round(short)} mm > ${bedShort} mm`);
   }
+  let diagonal: number | undefined;
+  if (!fitsAsIs && !fitsTurned && z <= bz) {
+    for (let deg = 1; deg < 90 && diagonal === undefined; deg++) {
+      const a = (deg * Math.PI) / 180;
+      const w = x * Math.cos(a) + y * Math.sin(a);
+      const d = x * Math.sin(a) + y * Math.cos(a);
+      if (w <= bx && d <= by) diagonal = deg;
+    }
+  }
   return {
     printer: printer.id,
     label: printer.label,
@@ -118,5 +132,6 @@ export function checkFit(size: [number, number, number], printer: PrinterProfile
     fits: fitsAsIs || fitsTurned,
     fits_rotated: !fitsAsIs && fitsTurned,
     exceeds,
+    ...(diagonal !== undefined ? { diagonal_angle: diagonal } : {}),
   };
 }

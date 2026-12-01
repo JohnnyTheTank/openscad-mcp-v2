@@ -1,0 +1,151 @@
+import { describe, expect, it } from "vitest";
+import { parseSummary } from "../../src/openscad/engine.js";
+import { parsePrinters } from "../../src/printers.js";
+import { describeGeometry, printOrientation, selectPrinters } from "../../src/tools/geometry.js";
+import { rewriteParameters } from "../../src/workspace/params.js";
+
+const CODE = `// Holder
+// === MAIN PARAMETERS ===
+// Diameter of the handle (mm)
+handle_diameter = 28; // [15:0.5:50]
+label = "A;B"; // text with a semicolon
+with_label = true;
+plate = [84, 5];
+$fn = $preview ? 32 : 96;
+
+module body() {
+  handle_diameter = 99;
+  cube(handle_diameter);
+}
+`;
+
+describe("rewriteParameters", () => {
+  it("changes only the values and keeps comments and layout", () => {
+    const r = rewriteParameters(CODE, { handle_diameter: 32.5, with_label: false });
+    expect(r.code).toContain("handle_diameter = 32.5; // [15:0.5:50]");
+    expect(r.code).toContain("with_label = false;");
+    expect(r.code).toContain("  handle_diameter = 99;");
+    expect(r.changes).toEqual([
+      { name: "handle_diameter", from: "28", to: "32.5" },
+      { name: "with_label", from: "true", to: "false" },
+    ]);
+    // Everything else is untouched.
+    expect(r.code.split("\n").length).toBe(CODE.split("\n").length);
+  });
+
+  it("handles strings with semicolons and quotes, and lists", () => {
+    const r = rewriteParameters(CODE, { label: 'say "hi"; ok', plate: [90, 6] });
+    expect(r.code).toContain('label = "say \\"hi\\"; ok"; // text with a semicolon');
+    expect(r.code).toContain("plate = [90, 6];");
+    expect(r.changes[0]).toEqual({ name: "label", from: '"A;B"', to: '"say \\"hi\\"; ok"' });
+  });
+
+  it("reports no change for equal values", () => {
+    expect(rewriteParameters(CODE, { handle_diameter: 28 }).changes).toEqual([]);
+  });
+
+  it("does not touch assignments inside or after modules", () => {
+    expect(() => rewriteParameters("module m() {}\nwidth = 3;\n", { width: 4 })).toThrow(
+      /No top-level assignment/,
+    );
+    expect(() => rewriteParameters("a = 1;\na = 2;\n", { a: 3 })).toThrow(/assigned 2 times/);
+    expect(() => rewriteParameters(CODE, { missing: 1 })).toThrow(/"missing = …;"/);
+  });
+
+  it("does not treat a name as a pattern", () => {
+    expect(() => rewriteParameters("ab = 1;\n", { "a.": 2 })).toThrow(/No top-level assignment/);
+  });
+});
+
+describe("parseSummary", () => {
+  it("reads the bounding box and the mesh facts", () => {
+    const g = parseSummary(
+      '{"geometry":{"bounding_box":{"max":[0,17,20],"min":[-17,-17,0],"size":[17,34,20]},"dimensions":3,"facets":388,"simple":true,"vertices":196}}',
+    );
+    expect(g).toEqual({
+      size: [17, 34, 20],
+      min: [-17, -17, 0],
+      max: [0, 17, 20],
+      facets: 388,
+      vertices: 196,
+      closed: true,
+    });
+  });
+
+  it("sees an open mesh: OpenSCAD then reports no 'simple' flag", () => {
+    const g = parseSummary(
+      '{"geometry":{"bounding_box":{"max":[10,10,10],"min":[0,0,0],"size":[10,10,10]},"convex":false,"dimensions":3,"facets":5,"triangular":false}}',
+    );
+    expect(g?.closed).toBe(false);
+  });
+
+  it("returns nothing without geometry", () => {
+    expect(parseSummary('{"time":{}}')).toBeUndefined();
+    expect(parseSummary("not json")).toBeUndefined();
+    expect(parseSummary("")).toBeUndefined();
+  });
+});
+
+describe("describeGeometry", () => {
+  const printers = parsePrinters("a1,a1mini");
+  const geo = (size: [number, number, number], minZ = 0, closed = true) => ({
+    size,
+    min: [0, 0, minZ] as [number, number, number],
+    max: [size[0], size[1], minZ + size[2]] as [number, number, number],
+    facets: 12,
+    vertices: 8,
+    closed,
+  });
+
+  it("reports size, bed contact and the fit per printer", () => {
+    const r = describeGeometry(
+      geo([200, 84, 24]),
+      printers,
+      "// PRINT ORIENTATION: plate on the bed.\ncube(1);",
+    );
+    const text = r.lines.join("\n");
+    expect(text).toContain("Size: 200 × 84 × 24 mm (X × Y × Z).");
+    expect(text).toContain("Mesh: closed solid, 12 facets, 8 vertices.");
+    expect(text).toContain("Bed contact: the lowest point is on z = 0.");
+    expect(text).toContain("- Bambu Lab A1 [a1] 256 × 256 × 256 mm: fits.");
+    expect(text).toContain(
+      "- Bambu Lab A1 mini [a1mini] 180 × 180 × 180 mm: DOES NOT FIT (longest footprint side 200 mm > 180 mm).",
+    );
+    expect(text).toContain("Print orientation (from the code): plate on the bed.");
+    expect(r.data).toMatchObject({
+      fits_all: false,
+      closed_solid: true,
+      print_orientation: "plate on the bed.",
+    });
+    expect(r.warnings).toEqual([]);
+  });
+
+  it("warns about floating, sunken, open and tiny parts", () => {
+    expect(describeGeometry(geo([10, 10, 10], 3.2), printers, "").warnings[0]).toContain(
+      "starts at z = 3.2 mm",
+    );
+    expect(describeGeometry(geo([10, 10, 10], -2), printers, "").warnings[0]).toContain(
+      "reaches 2 mm below z = 0",
+    );
+    expect(describeGeometry(geo([10, 10, 10], 0, false), printers, "").warnings[0]).toContain(
+      "not a closed solid",
+    );
+    expect(describeGeometry(geo([0.5, 0.5, 0.2]), printers, "").warnings[0]).toContain("smaller than 2 mm");
+    expect(describeGeometry(geo([10, 10, 10]), printers, "").lines.join("\n")).toContain(
+      "Print orientation: not stated.",
+    );
+  });
+
+  it("finds the orientation line however it is indented or cased", () => {
+    expect(printOrientation("x = 1;\n  // print orientation:  flat on the bed  \n")).toBe("flat on the bed");
+    expect(printOrientation("// orientation: none")).toBeUndefined();
+  });
+
+  it("checks the named printer only, configured or not", () => {
+    expect(selectPrinters(printers, undefined).map((p) => p.id)).toEqual(["a1", "a1mini"]);
+    expect(selectPrinters(printers, "A1 mini").map((p) => p.id)).toEqual(["a1mini"]);
+    expect(selectPrinters(printers, "x1c")[0]?.label).toBe("Bambu Lab X1 Carbon");
+    expect(selectPrinters(printers, "300x300x400")[0]?.size).toEqual([300, 300, 400]);
+    expect(() => selectPrinters(printers, "nope")).toThrow(/Unknown printer/);
+  });
+});

@@ -7,12 +7,14 @@ import { getInfo } from "./openscad/info.js";
 import { INSTALL_HINT, locateOpenScad, type OpenScadLocation } from "./openscad/locate.js";
 import { registerPrompts } from "./prompts.js";
 import { registerResources } from "./resources.js";
+import { registerAnalyzeTools } from "./tools/analyze.js";
 import { registerDesignTools } from "./tools/designs.js";
 import { registerGuiTools } from "./tools/gui.js";
 import { registerGuidelineTools } from "./tools/guidelines.js";
 import { registerRenderTools } from "./tools/render.js";
 import { registerSetupTools } from "./tools/setup.js";
 import type { ToolEnv } from "./tools/util.js";
+import { registerVersionTools } from "./tools/versions.js";
 
 export const SERVER_NAME = "openscad-mcp-v2";
 
@@ -25,7 +27,7 @@ Workflow
 4. open_in_openscad shows the model in the user's OpenSCAD window, which then follows every change.
 5. Repeat until the part matches the request, then tell the user what you built and which assumptions you made. Every save is a version, so nothing is lost.
 
-Code: every dimension is a named variable at the top with unit and comment; derived values and modules below. Millimetres. Front is −Y, up is +Z, the part sits on z = 0 in its print orientation.
+Code: every dimension is a named variable at the top with a comment above it (purpose, unit); derived values and modules below. Millimetres. Front is −Y, up is +Z, the part sits on z = 0 in its print orientation.
 Images: a photo from the user is a reference to rebuild (main shapes, features, proportions, standard sizes). Images returned by this server show the current model and are for checking it.
 Printing happens elsewhere and never without the user's explicit go-ahead in the conversation.`;
 
@@ -81,6 +83,8 @@ export function createServer({ config, guiSystem }: ServerDeps): McpServer {
   registerDesignTools(env);
   registerRenderTools(env);
   registerGuiTools(env);
+  registerVersionTools(env);
+  registerAnalyzeTools(env);
   registerResources(env);
   registerPrompts(env);
 

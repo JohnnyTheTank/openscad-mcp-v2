@@ -1,0 +1,99 @@
+/** Turns a built model's measurements into what matters for printing: size, bed contact, fit. */
+import type { Geometry } from "../openscad/engine.js";
+import { checkFit, type FitResult, type PrinterProfile, parsePrinter } from "../printers.js";
+
+const mm = (n: number) => String(Math.round(n * 100) / 100);
+
+export interface GeometryReport {
+  lines: string[];
+  data: Record<string, unknown>;
+  fits: FitResult[];
+  warnings: string[];
+}
+
+/** The line `// PRINT ORIENTATION: …` that the guidelines ask for. */
+export function printOrientation(code: string): string | undefined {
+  return /^[ \t]*\/\/[ \t]*PRINT ORIENTATION:[ \t]*(.+?)[ \t]*$/im.exec(code)?.[1];
+}
+
+/** The profiles to check: the one named in the call, or all configured ones. */
+export function selectPrinters(
+  configured: PrinterProfile[],
+  requested: string | undefined,
+): PrinterProfile[] {
+  if (!requested?.trim()) return configured;
+  const wanted = requested.trim();
+  const byId = configured.find((p) => p.id === wanted.toLowerCase().replace(/[\s_-]+/g, ""));
+  return [byId ?? parsePrinter(wanted)];
+}
+
+/** Tolerance for "sits on the bed": exports are exact, but a hair off is not worth a warning. */
+const BED_EPS = 0.01;
+
+export function describeGeometry(
+  geometry: Geometry,
+  printers: PrinterProfile[],
+  code: string,
+): GeometryReport {
+  const [x, y, z] = geometry.size;
+  const warnings: string[] = [];
+  const lines: string[] = [];
+  lines.push(
+    `Size: ${mm(x)} × ${mm(y)} × ${mm(z)} mm (X × Y × Z). Bounding box: X ${mm(geometry.min[0])} … ${mm(geometry.max[0])}, Y ${mm(geometry.min[1])} … ${mm(geometry.max[1])}, Z ${mm(geometry.min[2])} … ${mm(geometry.max[2])}.`,
+  );
+  if (geometry.closed) {
+    lines.push(
+      `Mesh: closed solid${geometry.facets !== undefined ? `, ${geometry.facets} facets` : ""}${geometry.vertices !== undefined ? `, ${geometry.vertices} vertices` : ""}.`,
+    );
+  } else {
+    warnings.push(
+      "The mesh is not a closed solid (open or self-touching surfaces). Slicers may print it wrongly. Typical causes: a polyhedron() with a missing or flipped face, or parts that only touch on an edge.",
+    );
+  }
+  const minZ = geometry.min[2];
+  if (minZ > BED_EPS) {
+    warnings.push(
+      `The part starts at z = ${mm(minZ)} mm, above the bed. Move it down so its lowest face is on z = 0.`,
+    );
+  } else if (minZ < -BED_EPS) {
+    warnings.push(`The part reaches ${mm(-minZ)} mm below z = 0. Move it up so its lowest face is on z = 0.`);
+  } else {
+    lines.push("Bed contact: the lowest point is on z = 0.");
+  }
+  if (Math.max(x, y, z) < 2) {
+    warnings.push("The whole part is smaller than 2 mm. Check the units: dimensions are millimetres.");
+  }
+  const fits = printers.map((p) => checkFit(geometry.size, p));
+  lines.push("Fit:");
+  for (const f of fits) {
+    const volume = f.build_volume.join(" × ");
+    lines.push(
+      f.fits
+        ? `- ${f.label} [${f.printer}] ${volume} mm: fits${f.fits_rotated ? " when turned 90° around Z" : ""}.`
+        : `- ${f.label} [${f.printer}] ${volume} mm: DOES NOT FIT (${f.exceeds.join("; ")}).${f.diagonal_angle !== undefined ? ` It would fit lying diagonally, turned about ${f.diagonal_angle}° around Z in the slicer.` : ""}`,
+    );
+  }
+  const orientation = printOrientation(code);
+  lines.push(
+    orientation
+      ? `Print orientation (from the code): ${orientation}`
+      : "Print orientation: not stated. Add a line `// PRINT ORIENTATION: …` to the code.",
+  );
+  if (warnings.length) lines.push("Warnings:", ...warnings.map((w) => `- ${w}`));
+  return {
+    lines,
+    fits,
+    warnings,
+    data: {
+      size_mm: geometry.size,
+      bounding_box: { min: geometry.min, max: geometry.max },
+      facets: geometry.facets,
+      vertices: geometry.vertices,
+      closed_solid: geometry.closed,
+      fits,
+      fits_all: fits.every((f) => f.fits),
+      print_orientation: orientation,
+      geometry_warnings: warnings,
+    },
+  };
+}
