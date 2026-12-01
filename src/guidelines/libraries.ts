@@ -27,7 +27,7 @@ cuboid([60, 30, 6], rounding = 3, edges = "Z", anchor = BOTTOM) {
 - Copies: \`xcopies(spacing, n)\`, \`ycopies\`, \`grid_copies(spacing, n)\`, \`zrot_copies(n = 6, r = 30)\`, \`mirror_copy(LEFT)\`.
 - Screws (\`include <BOSL2/screws.scad>\`): \`screw_hole("M4", length = …, head = "flat" | "socket" | "none", counterbore = …)\`, \`nut_trap_inline(length, "M4")\`.
 - Threads (\`include <BOSL2/threading.scad>\`): \`threaded_rod\` and \`threaded_nut\` have the ISO 60° profile, whose flanks overhang 60° from vertical. For printed threads use \`trapezoidal_threaded_rod(d = 40, l = 12, pitch = 4, thread_angle = 90, thread_depth = 1.5)\` (45° flanks); the nut or lid subtracts the same call with \`internal = true\` (example below). \`$slop\` is 0 unless set, so an internal thread has no clearance: set \`$slop = 0.1\` on it (it adds 4 × \`$slop\`). The thread's phase depends on its length: an internal thread centred like the rod meshes only when its length differs by an odd number of pitches (rod 12, cut 16 at pitch 4); at an even difference, or the same length, it collides, and neither an error nor the images show it. Model the lid or nut screwed on, check with an overlap check, then turn it over for printing.
-- Gears (\`include <BOSL2/gears.scad>\`): \`spur_gear(mod = 1, teeth = 20, thickness = 8)\`, \`ring_gear(mod = 1, teeth = 48, backing = 4, thickness = 8)\`; \`backlash = 0.2\` for printing. Size gears through \`mod\`, never with \`scale()\`. The defaults differ without a warning: \`spur_gear\` uses \`profile_shift = "auto"\` (it shifts gears with few teeth), \`ring_gear\` uses 0, so planets with default shifts do not fit a default ring. Let \`planetary_gears()\` choose tooth counts, shifts, spins and planet positions and pass them all on (example below). Two spur gears mesh at \`gear_dist(mod = 1, teeth1 = 12, teeth2 = 18, profile_shift1 = …, profile_shift2 = …)\`.
+- Gears (\`include <BOSL2/gears.scad>\`): \`spur_gear(mod = 1, teeth = 20, thickness = 8)\`, \`ring_gear(mod = 1, teeth = 48, backing = 4, thickness = 8)\`; \`backlash = 0.2\` for printing. Size gears through \`mod\`, never with \`scale()\`. The defaults differ without a warning: \`spur_gear\` uses \`profile_shift = "auto"\` (it shifts gears with few teeth), \`ring_gear\` uses 0, so planets with default shifts do not fit a default ring. Let \`planetary_gears()\` choose tooth counts, shifts, spins and planet positions and pass them all on (example below). With its values and \`backlash = 0.2\` the gears mesh without overlap; one overlap check of the assembled set confirms it (a wrong spin shows up as whole teeth overlapping), so do not tune backlash or spins through repeated checks. Two spur gears mesh at \`gear_dist(mod = 1, teeth1 = 12, teeth2 = 18, profile_shift1 = …, profile_shift2 = …)\`.
 - Knurls and surface textures: \`cyl(d = 50, h = 14, texture = "diamonds", tex_size = [3, 3], tex_depth = 0.6, tex_inset = true)\`; \`tex_inset\` cuts the pattern into the surface, so the diameter stays.
 
 \`\`\`scad
@@ -60,16 +60,23 @@ include <BOSL2/gears.scad>
 // Planetary set 5:1 (sun drives, ring fixed): counts, shifts and positions from BOSL2's solver.
 mod = 1;
 thickness = 8;
+// Only where meshing gears overlap: analyze_design reports "Empty" when they fit
+show_overlap = false;
+
 g = planetary_gears(mod = mod, n = 3, max_teeth = 48, sun_carrier = 5);
 sun = g[0]; ring = g[1]; planets = g[2]; // [name, teeth, profile_shift, spin(s), positions]
 echo(sun_teeth = sun[1], planet_teeth = planets[1], ring_teeth = ring[1], ratio = g[3][1]);
-ring_gear(mod = mod, teeth = ring[1], profile_shift = ring[2], gear_spin = ring[3],
+module ring_part() ring_gear(mod = mod, teeth = ring[1], profile_shift = ring[2], gear_spin = ring[3],
   backing = 4, thickness = thickness, backlash = 0.2, anchor = BOTTOM);
-spur_gear(mod = mod, teeth = sun[1], profile_shift = sun[2], gear_spin = sun[3],
+module sun_part() spur_gear(mod = mod, teeth = sun[1], profile_shift = sun[2], gear_spin = sun[3],
   thickness = thickness, backlash = 0.2, anchor = BOTTOM);
-for (i = idx(planets[4])) move(planets[4][i])
+module planet_parts() for (i = idx(planets[4])) move(planets[4][i])
   spur_gear(mod = mod, teeth = planets[1], profile_shift = planets[2], gear_spin = planets[3][i],
     thickness = thickness, backlash = 0.2, anchor = BOTTOM);
+
+// One check for every meshing pair: sun with planets, planets with ring
+if (show_overlap) union() { intersection() { sun_part(); planet_parts(); } intersection() { ring_part(); planet_parts(); } }
+else { ring_part(); sun_part(); planet_parts(); }
 \`\`\`
 - Rounded profiles (\`include <BOSL2/rounding.scad>\`): \`offset_sweep(path, height, top = os_circle(r = 2))\`, \`rounded_prism(bottom, top, height, joint_top = …)\`. \`offset_sweep\` wants a simple path with few points (\`rect()\`, \`round_corners()\`). On a profile built with region \`union()\`/\`difference()\`/\`offset()\` and \`$fn = 128\` it produced self-intersecting faces and a full render over 60 s; use \`rounded_extrude\` from the reference for such profiles.`,
   NopSCADlib: `## NopSCADlib

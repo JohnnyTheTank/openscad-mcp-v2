@@ -209,6 +209,47 @@ difference() {
     expect(views.images).toHaveLength(2);
   });
 
+  it("stops the hinge recipe's filled knuckles a few degrees past flat", async () => {
+    // The stop of the print-in-place hinge recipe in the guidelines, without the pin.
+    const code = `// Size of each leaf (mm)
+leaf = [40, 30, 3];
+// Gap between moving surfaces (mm)
+gap = 0.4;
+// Knuckle radius; the axis is at z = r (mm)
+r = 3;
+// Number of knuckles
+knuckles = 3;
+// Degrees past flat: positive opens beyond 180°, negative folds closed
+pose = 0;
+// Only the overlap of the two leaves
+show_overlap = false;
+
+$fn = 48;
+seg = (leaf[0] - (knuckles - 1) * gap) / knuckles;
+function x0(i) = -leaf[0] / 2 + i * (seg + gap);
+
+// s = -1: leaf at -Y with the even knuckles; s = 1: leaf at +Y with the odd ones
+module leaf(s) {
+  translate([-leaf[0] / 2, s > 0 ? r + gap : -leaf[1], 0]) cube([leaf[0], leaf[1] - r - gap, leaf[2]]);
+  for (i = [s < 0 ? 0 : 1 : 2 : knuckles - 1]) translate([x0(i), 0, 0]) {
+    translate([0, 0, r]) rotate([0, 90, 0]) cylinder(r = r, h = seg);
+    translate([0, -r, 0]) cube([seg, 2 * r, r]); // the stop: lower half filled to the bed
+    translate([0, s > 0 ? 0 : -r - gap - 0.01, 0]) cube([seg, r + gap + 0.01, leaf[2]]);
+  }
+}
+module moving() translate([0, 0, r]) rotate([-pose, 0, 0]) translate([0, 0, -r]) leaf(1);
+
+if (show_overlap) intersection() { leaf(-1); moving(); }
+else { leaf(-1); moving(); }
+`;
+    const created = await mcp.call("create_design", { name: "smoke hinge stop", code, preview: false });
+    expect(created.text).toContain("OpenSCAD: OK (0 errors, 0 warnings).");
+    const at = (pose: number) =>
+      mcp.call("analyze_design", { name: "smoke-hinge-stop", params: { show_overlap: true, pose } });
+    for (const pose of [0, 8, -90, -179]) expect((await at(pose)).text, `pose ${pose}`).toContain("Empty:");
+    expect((await at(15)).text).toMatch(/Size: 40 × [\d.]+ × [\d.]+ mm/);
+  });
+
   it("renders every BOSL2 snippet of the library notes as a valid solid", async () => {
     const { libraries } = await getInfo(real!.bin);
     if (!libraries.some((l) => l.name === "BOSL2")) return;
