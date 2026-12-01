@@ -44,7 +44,7 @@ export function registerGuiTools(env: ToolEnv) {
         );
       } else if (r.status === "already_open") {
         lines.push(
-          `"${design.paths.slug}" is already open in OpenSCAD (opened by this server earlier); OpenSCAD was brought to the front. If the user closed that window, call again with reopen: true.`,
+          `"${design.paths.slug}" is already open in OpenSCAD; OpenSCAD was brought to the front. If the user closed that window, call again with reopen: true.`,
         );
       } else {
         lines.push(

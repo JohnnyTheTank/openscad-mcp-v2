@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rename, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { Config } from "../config.js";
-import type { DesignPaths } from "../workspace/paths.js";
+import { type DesignPaths, scadDir, scadFileName } from "../workspace/paths.js";
 import {
   type ExportFormat,
   exportArgs,
@@ -32,9 +32,6 @@ export interface DesignRef {
   paths: DesignPaths;
   code: string;
 }
-
-/** OpenSCAD runs inside the design's folder, so it names the design by its bare file name. */
-export const scadFileName = (paths: DesignPaths) => `${paths.slug}.scad`;
 
 /** "…/libraries/NopSCADlib/vitamins/x.scad" → "NopSCADlib/vitamins/x.scad" */
 function shortFile(file: string): string {
@@ -72,7 +69,7 @@ export async function validate(
 ): Promise<Validation> {
   const run = await runOpenScad(bin, {
     args: validateArgs(scadFileName(design.paths), opts.params),
-    cwd: design.paths.dir,
+    cwd: scadDir(design.paths),
     timeoutMs: config.previewTimeoutMs,
     signal: opts.signal,
   });
@@ -166,7 +163,7 @@ export async function renderViews(
           colorScheme: config.colorScheme,
           params: opts.params,
         }),
-        cwd: design.paths.dir,
+        cwd: scadDir(design.paths),
         timeoutMs,
         signal: opts.signal,
       });
@@ -226,7 +223,7 @@ export async function readParameters(
 ): Promise<DesignParameter[]> {
   const run = await runOpenScad(bin, {
     args: paramArgs(scadFileName(design.paths)),
-    cwd: design.paths.dir,
+    cwd: scadDir(design.paths),
     timeoutMs: config.previewTimeoutMs,
     signal,
   });
@@ -313,7 +310,7 @@ export async function buildModel(
         title: opts.title,
         params: opts.params,
       }),
-      cwd: design.paths.dir,
+      cwd: scadDir(design.paths),
       timeoutMs: config.renderTimeoutMs,
       signal: opts.signal,
     });

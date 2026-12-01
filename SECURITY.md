@@ -19,7 +19,8 @@ Only the latest version on `main` receives security fixes.
 In scope:
 
 - Paths: anything that makes the server read, write or delete files outside the design workspace
-  (`OPENSCAD_MCP_WORKSPACE`), for example through design names, version numbers or export names.
+  (`OPENSCAD_MCP_WORKSPACE`), for example through design names, version numbers or export names,
+  except the `.scad` files linked with `link_file` and the folders `find_scad_files` lists.
 - Starting OpenSCAD: command injection through tool arguments or parameter overrides.
 - Version history: a tool call that overwrites or deletes a saved version.
 - Learnings: text that reaches the guidelines through this server without a `record_learning` call,
@@ -43,7 +44,11 @@ Out of scope:
 - **No shell** — OpenSCAD is started with an argument array, never through a shell. Parameter
   overrides are typed values (numbers, strings, booleans, vectors), never raw expressions.
 - **Workspace paths** — design names become slugs, and every path is checked to stay inside the
-  workspace.
+  workspace. The one exception are linked files: `link_file` accepts only an existing regular file
+  ending in `.scad` (at most 1 MB) outside the workspace, and the server then writes into that file
+  only. Its path is kept in the design's `design.json`; whoever can write the workspace can point a
+  design at another `.scad` file. `find_scad_files` reads folder listings (names, sizes, times),
+  never file contents.
 - **Append-only history** — every saved state is a new version; restoring adds one. A `.scad` file
   you edited by hand is saved as a version before the server writes again.
 - **Prompt injection** — designs, comments in SCAD code and files from others can contain text aimed

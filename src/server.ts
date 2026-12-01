@@ -10,6 +10,7 @@ import { registerResources } from "./resources.js";
 import { registerAnalyzeTools } from "./tools/analyze.js";
 import { registerDesignTools } from "./tools/designs.js";
 import { registerExportTools } from "./tools/export.js";
+import { registerFileTools } from "./tools/files.js";
 import { registerGuiTools } from "./tools/gui.js";
 import { registerGuidelineTools } from "./tools/guidelines.js";
 import { registerLearningTools } from "./tools/learnings.js";
@@ -30,6 +31,8 @@ Workflow
 5. Repeat until the part matches the request, then tell the user what you built and which assumptions you made. Every save is a version (list_versions, restore_version), so nothing is lost.
 6. Size changes that are parameters go through set_parameters. analyze_design gives the real size and the fit on the user's printers.
 7. export_design only when the user asks for the file. It returns the absolute path of the 3MF or STL.
+
+Existing files: to change a .scad file the user already has (the one open in OpenSCAD, or one saved somewhere), find it with find_scad_files (without a folder it lists OpenSCAD's recent files; the first one is usually the file open right now) or take the path the user gives, then link_file. The file stays where it is and is edited in place with update_design (prefer \`edits\`) and set_parameters; version 1 keeps the file as it was. Link only files the user names or clearly means. The server sees the saved file only: if the user is typing in OpenSCAD, ask them to save first. Keep the file's own structure and style instead of rewriting it to the code rules below.
 
 Learning: get_guidelines also returns the learnings of this workspace; follow them like the guidelines. Save a new one with record_learning when
 - the user corrects something that should hold for later parts too (a preference, a size, a rule),
@@ -91,6 +94,7 @@ export function createServer({ config, guiSystem }: ServerDeps): McpServer {
   registerSetupTools(env);
   registerGuidelineTools(env);
   registerDesignTools(env);
+  registerFileTools(env);
   registerRenderTools(env);
   registerGuiTools(env);
   registerVersionTools(env);

@@ -11,6 +11,12 @@
  * - Running instance: `open -a OpenSCAD.app file.scad` opens the file in a new window; doing it
  *   again opens a second window for the same file. Hence the record of what was opened.
  * - Files replaced by rename (how this server writes) are picked up by the automatic reload.
+ * - OpenSCAD keeps the files it opened or saved last in `recentFileList` (newest first), and
+ *   writes it the moment a file is opened (`defaults export` shows it at once). No permission is
+ *   needed to read it, unlike window titles (Accessibility or Screen Recording).
+ * - When the editor has unsaved changes and the file changes on disk, OpenSCAD asks whether to
+ *   reload. "No" keeps the editor's text and does not ask again; saving it later overwrites the
+ *   server's state, which stays in the history and is reported as an external edit.
  */
 import { execFile, spawn } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -145,7 +151,7 @@ async function enableAutoReload(sys: GuiSystem): Promise<boolean> {
 }
 
 /** Pids of running OpenSCAD GUI processes that belong to this installation. */
-async function runningPids(sys: GuiSystem, location: OpenScadLocation): Promise<number[]> {
+export async function runningPids(sys: GuiSystem, location: OpenScadLocation): Promise<number[]> {
   if (sys.platform === "win32") return [];
   const pattern = location.appBundle ? `${location.appBundle}/Contents/MacOS/` : location.bin;
   const r = await sys.run("pgrep", ["-f", pattern]);
@@ -161,7 +167,7 @@ interface GuiState {
   opened: Record<string, { pid: number; at: string }>;
 }
 
-async function readState(sys: GuiSystem, file: string): Promise<GuiState> {
+export async function readState(sys: GuiSystem, file: string): Promise<GuiState> {
   try {
     const parsed = JSON.parse((await sys.readText(file)) ?? "") as GuiState;
     if (parsed && typeof parsed.opened === "object" && parsed.opened) return parsed;
@@ -196,7 +202,7 @@ export interface OpenOptions {
   system?: GuiSystem;
 }
 
-const RELOAD_HINT = `Automatic reload is off in OpenSCAD, so the window will not follow changes. Switch on "${AUTORELOAD_MENU}" once in OpenSCAD's menu; OpenSCAD remembers it.`;
+export const RELOAD_HINT = `Automatic reload is off in OpenSCAD, so the window will not follow changes. Switch on "${AUTORELOAD_MENU}" once in OpenSCAD's menu; OpenSCAD remembers it.`;
 
 export async function openInGui(opts: OpenOptions): Promise<OpenResult> {
   const sys = opts.system ?? realSystem;
@@ -268,4 +274,107 @@ export async function openInGui(opts: OpenOptions): Promise<OpenResult> {
   state.opened[file] = { pid, at: new Date().toISOString() };
   await save();
   return { status: "opened", started_openscad: true, ...base };
+}
+
+const XML_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+const xmlDecode = (t: string) =>
+  t.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) =>
+    e[0] === "#"
+      ? String.fromCodePoint(
+          e[1] === "x" || e[1] === "X" ? Number.parseInt(e.slice(2), 16) : Number(e.slice(1)),
+        )
+      : (XML_ENTITIES[e] ?? m),
+  );
+
+/** The `recentFileList` array of a preferences domain exported as XML (`defaults export … -`). */
+export function plistRecentFiles(xml: string): string[] {
+  const m = /<key>recentFileList<\/key>\s*<array>([\s\S]*?)<\/array>/.exec(xml);
+  if (!m) return [];
+  return [...m[1]!.matchAll(/<string>([\s\S]*?)<\/string>/g)].map((s) => xmlDecode(s[1]!));
+}
+
+/**
+ * Splits a list value of a Qt INI file: `a, b` or `"a, with comma", b`. Qt escapes characters
+ * outside Latin-1 as \xNNNN and writes `@Invalid()` for an empty list.
+ */
+export function qtIniList(value: string): string[] {
+  const out: string[] = [];
+  let cur = "";
+  let quoted = false;
+  let started = false;
+  const v = value.trim();
+  if (!v || v === "@Invalid()") return [];
+  for (let i = 0; i < v.length; i++) {
+    const c = v[i]!;
+    if (c === "\\" && i + 1 < v.length) {
+      const n = v[i + 1]!;
+      const hex = n === "x" ? /^[0-9a-fA-F]{1,4}/.exec(v.slice(i + 2)) : null;
+      if (hex) {
+        cur += String.fromCodePoint(Number.parseInt(hex[0], 16));
+        i += 1 + hex[0].length;
+      } else {
+        cur += n === "n" ? "\n" : n === "t" ? "\t" : n;
+        i++;
+      }
+      started = true;
+    } else if (c === '"') {
+      quoted = !quoted;
+      started = true;
+    } else if (c === "," && !quoted) {
+      out.push(cur.trim());
+      cur = "";
+      started = false;
+    } else {
+      if (started || c !== " ") cur += c;
+      if (c !== " ") started = true;
+    }
+  }
+  out.push(cur.trim());
+  return out.filter(Boolean);
+}
+
+/** Reads `recentFileList` from the `[General]` section of OpenSCAD.conf. */
+export function iniRecentFiles(text: string): string[] {
+  let section = "";
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    const head = /^\[(.+)\]$/.exec(line);
+    if (head) section = head[1]!;
+    else if (section === "General") {
+      const m = /^recentFileList\s*=(.*)$/.exec(line);
+      if (m) return qtIniList(m[1]!);
+    }
+  }
+  return [];
+}
+
+/**
+ * The files OpenSCAD opened or saved last, newest first, as OpenSCAD recorded them (they may no
+ * longer exist). `undefined` where the list cannot be read (Windows keeps it in the registry).
+ */
+export async function readRecentFiles(sys: GuiSystem = realSystem): Promise<string[] | undefined> {
+  if (sys.platform === "darwin") {
+    const r = await sys.run("defaults", ["export", MAC_PREFS_DOMAIN, "-"]);
+    return r.code === 0 ? plistRecentFiles(r.stdout) : [];
+  }
+  if (sys.platform === "linux") {
+    const text = await sys.readText(linuxConf(sys));
+    return text === undefined ? [] : iniRecentFiles(text);
+  }
+  return undefined;
+}
+
+/**
+ * Records that a file is shown by a running OpenSCAD the server did not start it for (the user
+ * opened it), so open_in_openscad brings that window forward instead of opening a second one.
+ */
+export async function markOpened(
+  sys: GuiSystem,
+  stateFile: string,
+  file: string,
+  pid: number,
+): Promise<void> {
+  const state = await readState(sys, stateFile);
+  state.opened[file] = { pid, at: new Date().toISOString() };
+  await sys.writeText(stateFile, `${JSON.stringify(state, null, 2)}\n`).catch(() => undefined);
 }
