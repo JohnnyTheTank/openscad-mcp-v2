@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import * as z from "zod/v4";
-import { buildModel, formatValidation } from "../openscad/engine.js";
+import { buildModel, formatValidation, type Validation } from "../openscad/engine.js";
 import { readDesign } from "../workspace/designs.js";
 import { designName, externalNote, validationData } from "./designs.js";
 import { describeGeometry, selectPrinters } from "./geometry.js";
@@ -17,6 +17,14 @@ export const printerArg = z
     'Printer to check against: a configured or built-in profile id (e.g. "a1mini") or a build volume "WIDTHxDEPTHxHEIGHT" in mm. Default: every configured profile.',
   );
 
+/** The run failed only because nothing was left to export. */
+export function isEmptyModel(report: Validation): boolean {
+  return (
+    report.errors.length > 0 &&
+    report.errors.every((e) => /^Current top level object is empty/.test(e.message))
+  );
+}
+
 export function registerAnalyzeTools(env: ToolEnv) {
   const { server, config } = env;
 
@@ -25,7 +33,7 @@ export function registerAnalyzeTools(env: ToolEnv) {
     {
       title: "Analyze a design",
       description:
-        "OpenSCAD: renders the final geometry of a design and reports its size and bounding box in mm, facet count, whether the mesh is a closed solid, whether the part sits on z = 0, and whether it fits the build volume of each configured printer (also turned 90° around Z). Writes no file. `params` analyzes a variant without changing the design.",
+        "OpenSCAD: renders the final geometry of a design and reports its size and bounding box in mm, facet count, whether the mesh is a closed solid, whether the part sits on z = 0, and whether it fits the build volume of each configured printer (also turned 90° around Z). Writes no file. `params` analyzes a variant without changing the design; a variant without geometry (for example an intersection of two parts that do not touch) is reported as empty, not as an error.",
       inputSchema: z.object({ name: designName, printer: printerArg, params: paramsArg }),
       annotations: READ,
     },
@@ -46,6 +54,25 @@ export function registerAnalyzeTools(env: ToolEnv) {
         const note = overrides.length
           ? `Analyzed with parameter overrides: ${overrides.join(", ")}.`
           : undefined;
+        if (overrides.length && isEmptyModel(built.report)) {
+          return result(
+            [
+              head,
+              note,
+              externalNote(design.external),
+              "Empty: with these parameter overrides the model has no geometry. If the overrides switch on an overlap check (an intersection of two parts), the parts do not overlap.",
+              formatValidation({ ...built.report, ok: true, errors: [] }),
+            ]
+              .filter(Boolean)
+              .join("\n"),
+            {
+              name: design.paths.slug,
+              version: design.meta.version,
+              empty: true,
+              ...validationData({ ...built.report, ok: true, errors: [] }),
+            },
+          );
+        }
         if (!built.file || !built.geometry) {
           return result(
             [

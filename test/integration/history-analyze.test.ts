@@ -166,16 +166,19 @@ describe("analyze_design", () => {
     expect(bad.text).toContain('Unknown printer "nope"');
   });
 
-  it("warns about a floating part and an open mesh", async () => {
+  it("warns about a floating part and says when the mesh was not checked", async () => {
     await mcp.call("update_design", {
       name: "part",
       code: `${CODE}// FAKE:minz=3\n// FAKE:nonmanifold\n`,
       preview: false,
     });
     const r = await mcp.call("analyze_design", { name: "part" });
-    expect(r.text).toContain("The mesh is not a closed solid");
+    expect(r.text).toContain("Mesh: one object without boolean operations, 12 facets;");
     expect(r.text).toContain("The part starts at z = 3 mm, above the bed.");
-    expect(r.data?.geometry_warnings).toHaveLength(2);
+    expect(r.data).toMatchObject({
+      closed_solid: null,
+      geometry_warnings: [expect.stringContaining("above the bed")],
+    });
   });
 
   it("returns the errors when the model cannot be built", async () => {
@@ -184,6 +187,20 @@ describe("analyze_design", () => {
     expect(r.text).toContain("Current top level object is empty.");
     expect(r.text).toContain("No geometry to analyze.");
     expect(r.data).toMatchObject({ ok: false });
+  });
+
+  it("reports a variant without geometry as empty: an overlap check that finds nothing", async () => {
+    await mcp.call("update_design", {
+      name: "part",
+      code: "show_overlap = false; // FAKE:empty\n",
+      preview: false,
+    });
+    const r = await mcp.call("analyze_design", { name: "part", params: { show_overlap: true } });
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain("Empty: with these parameter overrides the model has no geometry.");
+    expect(r.text).toContain("OpenSCAD: OK (0 errors, 0 warnings).");
+    expect(r.text).not.toContain("FAILED");
+    expect(r.data).toMatchObject({ empty: true, ok: true, errors: [] });
   });
 });
 

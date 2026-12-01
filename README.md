@@ -511,6 +511,21 @@ npx tsx scripts/call.ts render_views '{"name":"x"}' --images /tmp/out
 
 Notes for coding agents are in [CLAUDE.md](CLAUDE.md).
 
+### Benchmark
+
+The server's guidance (instructions, guidelines, tool descriptions) decides how good the models get, so changes to it are measured. `bench/tasks.ts` holds six complex parts (Raspberry Pi case, planetary gears, screw-top jar, print-in-place hinge, Gridfinity bin, phone stand), each a first request plus two follow-up requests. Claude solves them through this server's tools, with a fresh workspace per run; the final design is graded with a full render: valid closed solid on z = 0, size, Customizer parameters, render time, point probes (solid or empty at a given position), parameter values and whether a follow-up used `set_parameters`. `--judge` adds a rating of six rendered views against a per-task rubric.
+
+```bash
+npm run bench -- --tasks jar --runs 1                          # one task, to try it
+npm run bench -- --runs 3 --judge                              # all tasks, three runs each
+npm run bench -- --runs 3 --judge --compare bench/baselines/<file>.json
+npm run bench -- --grade <workspace> --design <name> --tasks jar   # grade an existing design, no model
+```
+
+By default Claude runs as Claude Code in headless mode (`claude -p`, billed to the Claude subscription it is logged in with). It starts this server from the checkout's sources and gets only its tools: no built-in tools, no user or project settings, an empty working folder, `open_in_openscad` and `export_design` disallowed. `--driver api` calls the Claude API directly instead (needs `ANTHROPIC_API_KEY` with credit, from the environment or a `.env` in the checkout). The two drivers use different system prompts, so compare results of the same driver.
+
+Results land in `bench/results/<date>-<model>-<commit>/` (`result.json`, `report.md` and the final designs). Copy a run you want to compare against into `bench/baselines/`. The report shows the cost per task (for `claude -p` what the usage would cost at API prices).
+
 ## Security
 
 Report vulnerabilities privately, see [SECURITY.md](SECURITY.md). It also describes what the server guards against and what it does not.
