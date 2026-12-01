@@ -9,8 +9,13 @@
 
 ### Guidelines
 
-- Parts that fit or move together: measure the clearance in the assembled pose with `measure_design` instead of estimating it from an image; the hinge recipe names the line that shows the gaps between the knuckles (both checked against OpenSCAD in the smoke test).
+- Parts that fit or move together: measure the clearance in the assembled pose with `measure_design` instead of estimating it from an image; the hinge recipe names the line beside the cone pins that shows the 0.4 mm gaps between the knuckles, and says that a line on the axis reads gap × √2 there (both checked against OpenSCAD in the smoke test).
 - Designs with several parts get the `part` parameter: "all" is the print layout, every other value draws one part alone on the bed. The fit-check pattern and the snap-box example use it.
+
+### Development
+
+- Benchmark: task checks can render parameter overrides and expect no overlap or an overlap (`overlaps`). The hinge task is version 2: the stop and the gap are checked by overlap renders through the parameters `open_angle` and `show_overlap`, which the follow-up request names, instead of by the judge, who could see neither from outside views.
+- Benchmark reports compare a task only with the same task version, and the overall delta only over the tasks both runs share.
 
 ## 1.1.0 — 2026-12-01
 

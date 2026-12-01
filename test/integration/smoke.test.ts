@@ -278,6 +278,49 @@ else { leaf(-1); moving(); }
     );
   });
 
+  it("measures the cone-pin knuckle gaps where the hinge recipe says", async () => {
+    // Two knuckles of the print-in-place hinge recipe: a 45° cone in a socket moved back by gap × √2.
+    const code = `// Knuckle radius; the axis is at z = r (mm)
+r = 3;
+// Gap between moving surfaces (mm)
+gap = 0.4;
+// Radius of the cone pin (mm)
+cone_r = 2;
+
+$fn = 64;
+shift = gap * sqrt(2);
+
+module knuckle_a() {
+  translate([-10, 0, r]) rotate([0, 90, 0]) cylinder(r = r, h = 10 - gap / 2);
+  translate([-gap / 2, 0, r]) rotate([0, 90, 0]) cylinder(r1 = cone_r, r2 = 0, h = cone_r);
+}
+module knuckle_b() difference() {
+  translate([gap / 2, 0, r]) rotate([0, 90, 0]) cylinder(r = r, h = 10 - gap / 2);
+  translate([-gap / 2 + shift, 0, r]) rotate([0, 90, 0]) cylinder(r1 = cone_r, r2 = 0, h = cone_r);
+  // the socket's mouth, continuing the 45° face out of the knuckle
+  translate([-gap / 2 + shift - 1, 0, r]) rotate([0, 90, 0]) cylinder(r1 = cone_r + 1, r2 = cone_r, h = 1);
+}
+knuckle_a();
+knuckle_b();
+`;
+    const created = await mcp.call("create_design", { name: "smoke cone knuckles", code, preview: false });
+    expect(created.text).toContain("OpenSCAD: OK (0 errors, 0 warnings).");
+    // The lines the guidelines name: beside the cones (r - 0.5, r + 0.5) and on the axis.
+    const r = await mcp.call("measure_design", {
+      name: "smoke-cone-knuckles",
+      lines: [
+        { through: [0, 2.5, 3.5], axis: "x", label: "beside" },
+        { through: [0, 0, 3], axis: "x", label: "axis" },
+      ],
+    });
+    expect(r.text).toContain(
+      '"beside" along X through (0, 2.5, 3.5): solid 9.8 (-10 … -0.2), empty 0.4 (-0.2 … 0.2), solid 9.8 (0.2 … 10)',
+    );
+    expect(r.text).toContain(
+      '"axis" along X through (0, 0, 3): solid 11.8 (-10 … 1.8), empty 0.57 (1.8 … 2.37), solid 7.63 (2.37 … 10)',
+    );
+  });
+
   it("renders every BOSL2 snippet of the library notes as a valid solid", async () => {
     const { libraries } = await getInfo(real!.bin);
     if (!libraries.some((l) => l.name === "BOSL2")) return;

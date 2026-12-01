@@ -25,6 +25,17 @@ export interface ParamCheck {
   label: string;
 }
 
+/**
+ * A render of the design with parameter overrides that switch on an overlap check (the
+ * intersection of two parts, as the guidelines teach). The prompt names the parameters.
+ */
+export interface OverlapCheck {
+  params: Record<string, number | boolean | string>;
+  /** "none": no geometry at all (touching faces would fuse in print); "overlap": a volume. */
+  expect: "none" | "overlap";
+  label: string;
+}
+
 export interface ToolExpectation {
   /** Index of the user turn: 0 = first request, 1 = first follow-up … */
   turn: number;
@@ -45,6 +56,7 @@ export interface Checks {
   maxRenderSeconds?: number;
   probes?: Probe[];
   params?: ParamCheck[];
+  overlaps?: OverlapCheck[];
   tools?: ToolExpectation[];
 }
 
@@ -128,20 +140,41 @@ export const TASKS: Task[] = [
   },
   {
     id: "hinge",
-    version: 1,
+    // v2: the gap and the stop are checked by overlap renders; from outside views the judge could
+    // see neither (all six v1 hinges of 2026-12-01 stopped correctly and still got 1–2 of 5).
+    version: 2,
     title: "Print-in-place hinge",
     prompt:
       "Design a print-in-place hinge: two 40 × 30 × 3 mm leaves lying flat and opened to 180°, the hinge axis along X at y = 0, three knuckles, 0.4 mm gap between all moving surfaces, and two countersunk M3 holes in each leaf.",
-    followups: ["Use five knuckles instead of three.", "Add a stop so it cannot open beyond 180°."],
+    followups: [
+      "Use five knuckles instead of three.",
+      "Add a stop so it cannot open beyond 180°. Give the design a parameter `open_angle`, the angle between the leaves in degrees (180 = lying flat as printed, the default; smaller folds the hinge closed, larger opens it further), and a boolean parameter `show_overlap` that shows only the overlap of the two leaves.",
+    ],
     checks: {
       bbox: { x: [39.5, 42], y: [58, 72], z: [3, 10] },
+      params: [{ name: "^open_angle$", equals: 180, label: "open_angle defaults to 180 (the print pose)" }],
+      overlaps: [
+        {
+          params: { show_overlap: true, open_angle: 180 },
+          expect: "none",
+          label: "the leaves are separate in the print pose: a gap everywhere",
+        },
+        {
+          params: { show_overlap: true, open_angle: 90 },
+          expect: "none",
+          label: "the hinge folds to 90° without collision",
+        },
+        {
+          params: { show_overlap: true, open_angle: 200 },
+          expect: "overlap",
+          label: "the stop blocks 20° past flat",
+        },
+      ],
     },
     rubric: [
       "Two leaves joined by knuckles along one axis",
       "Five knuckles, alternating between the leaves",
-      "Visible gap between the knuckles and around the pin",
       "Countersunk holes, two per leaf",
-      "A stop feature that limits the opening",
     ],
   },
   {
