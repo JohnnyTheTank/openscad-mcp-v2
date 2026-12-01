@@ -72,11 +72,13 @@ describe("parseSummary", () => {
     });
   });
 
-  it("sees an open mesh: OpenSCAD then reports no 'simple' flag", () => {
+  it("leaves closedness open for a single object: OpenSCAD then reports no 'simple' flag", () => {
+    // Real summary of a lone `cube(10);` (OpenSCAD 2026.10): no boolean operation, no check.
     const g = parseSummary(
-      '{"geometry":{"bounding_box":{"max":[10,10,10],"min":[0,0,0],"size":[10,10,10]},"convex":false,"dimensions":3,"facets":5,"triangular":false}}',
+      '{"geometry":{"bounding_box":{"max":[10,10,10],"min":[0,0,0],"size":[10,10,10]},"convex":true,"dimensions":3,"facets":6,"triangular":false}}',
     );
-    expect(g?.closed).toBe(false);
+    expect(g).toBeDefined();
+    expect(g?.closed).toBeUndefined();
   });
 
   it("returns nothing without geometry", () => {
@@ -94,7 +96,8 @@ describe("describeGeometry", () => {
     max: [size[0], size[1], minZ + size[2]] as [number, number, number],
     facets: 12,
     vertices: 8,
-    closed,
+    // Like parseSummary: closed is set only when the boolean engine checked the mesh.
+    ...(closed ? { closed: true } : {}),
   });
 
   it("reports size, bed contact and the fit per printer", () => {
@@ -120,16 +123,17 @@ describe("describeGeometry", () => {
     expect(r.warnings).toEqual([]);
   });
 
-  it("warns about floating, sunken, open and tiny parts", () => {
+  it("warns about floating, sunken and tiny parts; an unchecked mesh is a note, not a warning", () => {
     expect(describeGeometry(geo([10, 10, 10], 3.2), printers, "").warnings[0]).toContain(
       "starts at z = 3.2 mm",
     );
     expect(describeGeometry(geo([10, 10, 10], -2), printers, "").warnings[0]).toContain(
       "reaches 2 mm below z = 0",
     );
-    expect(describeGeometry(geo([10, 10, 10], 0, false), printers, "").warnings[0]).toContain(
-      "not a closed solid",
-    );
+    const single = describeGeometry(geo([10, 10, 10], 0, false), printers, "");
+    expect(single.warnings).toEqual([]);
+    expect(single.lines.join("\n")).toContain("Mesh: one object without boolean operations");
+    expect(single.data.closed_solid).toBeNull();
     expect(describeGeometry(geo([0.5, 0.5, 0.2]), printers, "").warnings[0]).toContain("smaller than 2 mm");
     expect(describeGeometry(geo([10, 10, 10]), printers, "").lines.join("\n")).toContain(
       "Print orientation: not stated.",

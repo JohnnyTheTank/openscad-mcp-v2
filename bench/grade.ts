@@ -60,7 +60,8 @@ export function evaluate(task: Task, facts: DesignFacts | undefined, toolsByTurn
 
   add("design", "a design exists", !!facts, facts ? facts.design : "no design in the workspace");
   add("valid", "full render without errors", !!facts?.ok, facts?.errors.slice(0, 2).join(" | ") ?? "");
-  add("closed", "closed solid", !!g?.closed, g ? (g.closed ? "" : "open mesh") : "no geometry");
+  // Unchecked single objects pass: an open mesh inside a boolean operation fails the render instead.
+  add("closed", "closed solid", !!g, g ? (g.closed ? "" : "single object, not checked") : "no geometry");
   add(
     "on_bed",
     "lowest point on z = 0",

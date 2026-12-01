@@ -41,13 +41,13 @@ export function describeGeometry(
   lines.push(
     `Size: ${mm(x)} × ${mm(y)} × ${mm(z)} mm (X × Y × Z). Bounding box: X ${mm(geometry.min[0])} … ${mm(geometry.max[0])}, Y ${mm(geometry.min[1])} … ${mm(geometry.max[1])}, Z ${mm(geometry.min[2])} … ${mm(geometry.max[2])}.`,
   );
+  const counts = `${geometry.facets !== undefined ? `, ${geometry.facets} facets` : ""}${geometry.vertices !== undefined ? `, ${geometry.vertices} vertices` : ""}`;
   if (geometry.closed) {
-    lines.push(
-      `Mesh: closed solid${geometry.facets !== undefined ? `, ${geometry.facets} facets` : ""}${geometry.vertices !== undefined ? `, ${geometry.vertices} vertices` : ""}.`,
-    );
+    lines.push(`Mesh: closed solid${counts}.`);
   } else {
-    warnings.push(
-      "The mesh is not a closed solid (open or self-touching surfaces). Slicers may print it wrongly. Typical causes: a polyhedron() with a missing or flipped face, or parts that only touch on an edge.",
+    // A single object that never went through a boolean operation: OpenSCAD does not check it.
+    lines.push(
+      `Mesh: one object without boolean operations${counts}; OpenSCAD checks closedness only for the result of union, difference or intersection. Primitives and extrusions are closed; a polyhedron() with a missing or flipped face is not caught here.`,
     );
   }
   const minZ = geometry.min[2];
@@ -89,7 +89,8 @@ export function describeGeometry(
       bounding_box: { min: geometry.min, max: geometry.max },
       facets: geometry.facets,
       vertices: geometry.vertices,
-      closed_solid: geometry.closed,
+      // null: not checked (a single object without boolean operations).
+      closed_solid: geometry.closed ?? null,
       fits,
       fits_all: fits.every((f) => f.fits),
       print_orientation: orientation,

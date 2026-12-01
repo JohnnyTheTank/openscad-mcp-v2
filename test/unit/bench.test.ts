@@ -55,21 +55,14 @@ describe("bench grading", () => {
   it("fails the checks that do not hold", () => {
     const bad: DesignFacts = {
       ...facts,
-      geometry: { size: [12, 10, 5], min: [-6, -5, 0.5], max: [6, 5, 5.5], closed: false },
+      geometry: { size: [12, 10, 5], min: [-6, -5, 0.5], max: [6, 5, 5.5] },
       printOrientation: undefined,
       assignments: { part_height: "6" },
       probes: [{ label: "hole", at: [0, 0, 1], expect: "empty", actual: "solid" }],
     };
     const checks = evaluate(task, bad, [["create_design"], ["update_design"]]);
-    expect(failed(checks)).toEqual([
-      "closed",
-      "on_bed",
-      "orientation",
-      "bbox_x",
-      "probe_0",
-      "param_0",
-      "tool_0",
-    ]);
+    // An unchecked single object counts as closed: open meshes in booleans fail the render.
+    expect(failed(checks)).toEqual(["on_bed", "orientation", "bbox_x", "probe_0", "param_0", "tool_0"]);
   });
 
   it("compares sorted sizes regardless of axis", () => {

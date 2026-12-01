@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Fixed
+
+- `analyze_design` and `export_design` no longer call a model that is a single object (a lone extrusion or primitive) "not a closed solid". OpenSCAD checks closedness only after a boolean operation; such a model is now reported as unchecked.
+- `analyze_design` with `params` reports a variant without geometry as "Empty" instead of a failed run. An overlap check (the intersection of two parts) that finds nothing is the answer "no collision", not an error.
+
+### Guidelines
+
+- Checking parts that fit or move together: print layout, assembled and cut-open views and an overlap check as parameters, looked at through `params` (tested pattern).
+- Recipes for snap-fit lids, print-in-place hinges and circuit-board enclosures; M2.5 in the screw table; how to see underside features and parts printed on their side.
+- BOSL2: printable 45° threads and `$slop` for internal threads, gears and the silent profile-shift mismatch between `spur_gear` and `ring_gear` (with a tested `planetary_gears()` example), knurling with textures.
+
 ### Development
 
 - Benchmark (`npm run bench`): six complex parts with follow-up requests, solved by Claude through the server's tools (Claude Code headless via `claude -p`, or the Claude API), graded by a full render (size, closed solid, bed contact, parameters, render time, point probes, `set_parameters` use) and optionally rated from rendered views. Results can be compared against a baseline.
