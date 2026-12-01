@@ -438,7 +438,7 @@ A single call can name another one: `printer: "x1c"` or `printer: "300x300x400"`
 | `set_parameters` | Lists the customizer parameters, or changes their values in the file |
 | `analyze_design` | Real size, bounding box, closed-solid check, bed contact, fit per printer; with parameter overrides an overlap check answers "Empty", "Touching only" or the size of the overlap |
 | `measure_design` | Distances in the rendered model: solid and empty stretches along lines parallel to X, Y or Z (wall thickness, the gap between two parts, hole widths), and whether points are in material; optional parameter overrides, e.g. an assembled pose |
-| `export_design` | 3MF (default) or binary STL into the design's `exports/` folder, with path, size and fit |
+| `export_design` | 3MF (default) or binary STL into the design's `exports/` folder, with path, size and fit; `parts: true` writes one file per part (box and lid separately) from the design's `part` parameter |
 | `record_learning`, `list_learnings`, `forget_learning` | Lessons for later designs: your corrections and preferences, techniques that failed or worked |
 
 Resources: `openscad://guidelines/3d-printing`, `openscad://guidelines/openscad-reference`, `openscad://guidelines/libraries`, `openscad://guidelines/learnings`, `openscad://design/{name}`. Prompts: `new_design`, `refine_design`.

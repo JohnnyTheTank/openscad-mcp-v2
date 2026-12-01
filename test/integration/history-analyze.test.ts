@@ -282,6 +282,65 @@ describe("export_design", () => {
     expect(String(r.data?.path)).toContain("part-v0002.3mf");
   });
 
+  describe("one file per part", () => {
+    const PARTS = `// Box and lid
+width = 40;
+// all: both side by side; box or lid: that part alone
+part = "all"; // [all, box, lid]
+
+// PRINT ORIENTATION: open side up.
+cube([width, 20, 10]);
+`;
+
+    it("renders every value of `part` except the layout into its own file", async () => {
+      await mcp.call("update_design", { name: "part", code: PARTS, preview: false });
+      const r = await mcp.call("export_design", { name: "part", parts: true, params: { width: 50 } });
+      expect(r.isError).toBe(false);
+      const dir = path.join(env.config.workspace, "part", "exports");
+      expect(r.text).toContain('Exported 2 of 2 parts of "part" version 2 as 3MF, one file per part:');
+      expect(r.text).toContain("Exported with parameter overrides: width.");
+      expect(r.text).toMatch(/Part "box": .*part-v0002-[0-9a-f]{6}-box\.3mf \(/);
+      expect(r.text).toMatch(/Part "lid": .*part-v0002-[0-9a-f]{6}-lid\.3mf \(/);
+      expect(r.text).toContain("  Size: 10 × 20 × 30 mm");
+      expect((await readdir(dir)).sort()).toEqual([
+        expect.stringMatching(/-box\.3mf$/),
+        expect.stringMatching(/-lid\.3mf$/),
+      ]);
+      const parts = r.data!.parts as { part: string; exported: boolean; path: string }[];
+      expect(parts.map((p) => [p.part, p.exported])).toEqual([
+        ["box", true],
+        ["lid", true],
+      ]);
+      const exports = (await env.calls()).filter((c) => c.args.includes("--summary-file"));
+      expect(exports.map((c) => c.args.join(" "))).toEqual([
+        expect.stringContaining('-D width=50 -D part="box"'),
+        expect.stringContaining('-D width=50 -D part="lid"'),
+      ]);
+      expect(exports[0]!.args).toContain("export-3mf/meta-data-title=part box");
+    });
+
+    it("names a part the code does not draw", async () => {
+      await mcp.call("update_design", { name: "part", code: `${PARTS}// FAKE:nopart=lid\n`, preview: false });
+      const r = await mcp.call("export_design", { name: "part", parts: true });
+      expect(r.text).toContain('Exported 1 of 2 parts of "part" version 2');
+      expect(r.text).toContain('Part "lid": not exported, the model is empty with part = "lid".');
+      expect(r.data).toMatchObject({ exported: false });
+    });
+
+    it("explains the `part` parameter when the design has none", async () => {
+      const r = await mcp.call("export_design", { name: "part", parts: true });
+      expect(r.isError).toBe(true);
+      expect(r.text).toContain('`part = "all"; // [all, box, lid]`');
+    });
+
+    it("leaves `part` to the export", async () => {
+      await mcp.call("update_design", { name: "part", code: PARTS, preview: false });
+      const r = await mcp.call("export_design", { name: "part", parts: true, params: { part: "box" } });
+      expect(r.isError).toBe(true);
+      expect(r.text).toContain("leave `part` out of `params`");
+    });
+  });
+
   it("writes no file when the model has errors", async () => {
     await mcp.call("update_design", {
       name: "part",

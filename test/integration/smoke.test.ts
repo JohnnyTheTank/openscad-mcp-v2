@@ -222,6 +222,11 @@ difference() {
     });
     expect(views.text).toContain("Images attached (iso, bottom; rendered geometry");
     expect(views.images).toHaveLength(2);
+    // The guidelines' `part` parameter: one file per part, each alone on the bed.
+    const parts = await mcp.call("export_design", { name: "smoke-fit", parts: true, format: "stl" });
+    expect(parts.text).toContain('Exported 2 of 2 parts of "smoke-fit"');
+    expect(parts.text).toMatch(/Part "socket": .*-socket\.stl[\s\S]*Size: 30 × 30 × 10 mm/);
+    expect(parts.text).toMatch(/Part "peg": .*-peg\.stl[\s\S]*Size: 10 × 10 × 12 mm/);
   });
 
   it("stops the hinge recipe's filled knuckles a few degrees past flat", async () => {
