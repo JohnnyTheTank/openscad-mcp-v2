@@ -52,6 +52,7 @@ You open the 3MF in Bambu Studio, OrcaSlicer or PrusaSlicer and print it.
 
 - **Checks its own work.** OpenSCAD errors come back with file, line and the source around it; failed `assert()`s and missing modules count as errors, although OpenSCAD itself only warns.
 - **Sees the part.** Every save returns a rendered image of the sides you ask for; `render_views` shows any side and cuts the part open. The client compares the image with your request and fixes what is off.
+- **Measures what images can't show.** `measure_design` reads wall thicknesses, hole sizes and the gap between a lid and its rim or between hinge knuckles off the rendered model, in millimetres.
 - **Live in OpenSCAD.** `open_in_openscad` opens the design in your OpenSCAD window, which follows every change. Edits you make there are noticed and kept.
 - **Works on your files too.** `link_file` takes an existing `.scad` file, such as the one open in OpenSCAD right now, and edits it where it is, with the same versions and checks.
 - **Never loses a state.** Every save is a version; going back adds a new one.
@@ -392,7 +393,7 @@ Or start with the prompt `new_design`. Designs are saved in `~/openscad-designs`
 | `OPENSCAD_MCP_IMAGE_SIZE` | `800x600` | Size of rendered images in pixels |
 | `OPENSCAD_MCP_COLORSCHEME` | `Tomorrow` | OpenSCAD colour scheme for images |
 | `OPENSCAD_MCP_PREVIEW_TIMEOUT_MS` | `60000` | Limit for validation and the automatic image |
-| `OPENSCAD_MCP_RENDER_TIMEOUT_MS` | `300000` | Limit for `render_views`, `analyze_design` and `export_design` |
+| `OPENSCAD_MCP_RENDER_TIMEOUT_MS` | `300000` | Limit for `render_views`, `analyze_design`, `measure_design` and `export_design` |
 | `OPENSCAD_MCP_MANAGE_GUI_PREFS` | `true` | `false`: never change OpenSCAD's "Automatic Reload and Preview" setting |
 
 ### Printer profiles
@@ -427,6 +428,7 @@ A single call can name another one: `printer: "x1c"` or `printer: "300x300x400"`
 | `list_versions`, `restore_version` | History, and going back (a restore is a new version) |
 | `set_parameters` | Lists the customizer parameters, or changes their values in the file |
 | `analyze_design` | Real size, bounding box, closed-solid check, bed contact, fit per printer; with parameter overrides an overlap check answers "Empty", "Touching only" or the size of the overlap |
+| `measure_design` | Distances in the rendered model: solid and empty stretches along lines parallel to X, Y or Z (wall thickness, the gap between two parts, hole widths), and whether points are in material; optional parameter overrides, e.g. an assembled pose |
 | `export_design` | 3MF (default) or binary STL into the design's `exports/` folder, with path, size and fit |
 | `record_learning`, `list_learnings`, `forget_learning` | Lessons for later designs: your corrections and preferences, techniques that failed or worked |
 

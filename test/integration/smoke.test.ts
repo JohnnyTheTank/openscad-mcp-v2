@@ -190,6 +190,15 @@ difference() {
     expect(section.text).toContain("Cut open at y = 0 mm");
     expect(section.text).toContain("OpenSCAD: OK");
     expect(section.images).toHaveLength(2);
+    // The line the guidelines give: socket wall, clearance, peg, clearance, socket wall.
+    const fit = await mcp.call("measure_design", {
+      name: "smoke-fit",
+      lines: [{ through: [0, 0, 6], axis: "x" }],
+      params: { show: "assembled" },
+    });
+    expect(fit.text).toContain(
+      "solid 9.8 (-15 … -5.2), empty 0.2 (-5.2 … -5), solid 10 (-5 … 5), empty 0.2 (5 … 5.2), solid 9.8 (5.2 … 15)",
+    );
     const missed = await mcp.call("render_views", { name: "smoke-fit", section: { axis: "z", at: -5 } });
     expect(missed.text).toContain("leaves nothing of the model (the model spans z = 0 … 12 mm)");
     const overlap = await mcp.call("analyze_design", { name: "smoke-fit", params: { show_overlap: true } });
@@ -248,6 +257,14 @@ else { leaf(-1); moving(); }
       mcp.call("analyze_design", { name: "smoke-hinge-stop", params: { show_overlap: true, pose } });
     for (const pose of [0, 8, -90, -179]) expect((await at(pose)).text, `pose ${pose}`).toContain("Empty:");
     expect((await at(15)).text).toMatch(/Size: 40 × [\d.]+ × [\d.]+ mm/);
+    // The guidelines say a line along the axis shows each gap between the knuckles.
+    const axis = await mcp.call("measure_design", {
+      name: "smoke-hinge-stop",
+      lines: [{ through: [0, 0, 3], axis: "x" }],
+    });
+    expect(axis.text).toContain(
+      "solid 13.07 (-20 … -6.93), empty 0.4 (-6.93 … -6.53), solid 13.07 (-6.53 … 6.53), empty 0.4 (6.53 … 6.93), solid 13.07 (6.93 … 20)",
+    );
   });
 
   it("renders every BOSL2 snippet of the library notes as a valid solid", async () => {
