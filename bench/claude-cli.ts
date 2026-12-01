@@ -173,7 +173,10 @@ export function applyMessage(run: AgentRun, msg: Record<string, unknown>): "resu
     if (msg.is_error || msg.subtype !== "success") {
       const status = Number(msg.api_error_status ?? 0);
       const text = String(msg.result ?? msg.subtype ?? "");
-      if ([400, 401, 402, 403, 404].includes(status) || /not logged in|login|credit balance/i.test(text)) {
+      if (
+        [400, 401, 402, 403, 404].includes(status) ||
+        /not logged in|login|credit balance|hit your .*limit|usage limit/i.test(text)
+      ) {
         throw new BenchAbort(`Claude Code: ${text || `API error ${status}`}`);
       }
       run.problems.push(

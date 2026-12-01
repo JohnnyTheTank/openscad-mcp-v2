@@ -263,6 +263,15 @@ describe("bench claude -p driver", () => {
         result: "Not logged in · Please run /login",
       }),
     ).toThrow(BenchAbort);
+    // Seen in a real run: the subscription limit comes back as an error result of subtype "success".
+    expect(() =>
+      applyMessage(run, {
+        type: "result",
+        subtype: "success",
+        is_error: true,
+        result: "You've hit your 5-hour limit · resets 7:30pm (Europe/Berlin)",
+      }),
+    ).toThrow(BenchAbort);
   });
 
   it("records a limit as a problem of the run", () => {
