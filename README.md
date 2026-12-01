@@ -1,4 +1,4 @@
-# OpenSCAD MCP
+# OpenSCAD MCP v2
 
 **Describe a part to your AI assistant, get a 3MF for your 3D printer: as parametric OpenSCAD code you can open, change and keep.**
 
