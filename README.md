@@ -375,7 +375,7 @@ Some call the key `servers` or `context_servers`; the fields inside are the same
 
 ### 3. Check the setup and ask for a part
 
-Ask the client to run `check_setup`: it reports the OpenSCAD version, the libraries it found, the workspace and the printer profiles, and says what is missing. Versions after 1.0.0 print the same report in a terminal with `npx -y openscad-mcp-v2 --check` (exit code 1 when something is missing). Then describe a part, for example:
+Ask the client to run `check_setup`: it reports the OpenSCAD version, the libraries it found, the workspace and the printer profiles, and says what is missing. From 1.1.0 on, `npx -y openscad-mcp-v2 --check` prints the same report in a terminal (exit code 1 when something is missing). Then describe a part, for example:
 
 > A cable clip for the edge of my desk, desk 25 mm thick, room for three USB-C cables. Open it in OpenSCAD.
 
