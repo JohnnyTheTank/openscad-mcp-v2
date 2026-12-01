@@ -60,7 +60,7 @@ $fn = $preview ? 32 : 96;
 // === CHECKS ===
 assert(wall_thickness >= 1.2, "wall_thickness must be at least 1.2 mm");
 
-// PRINT ORIENTATION: wall plate flat on the bed, no supports needed.
+// PRINT ORIENTATION: on an end face, the profile of plate and clip flat on the bed, so the layers run around the clip; no supports needed.
 
 // === MODULES ===
 module wall_plate() { /* … */ }
@@ -95,7 +95,8 @@ difference() {
 - The part sits on **z = 0** in the orientation it is printed in, roughly centred on the origin in X and Y.
 - **Front is −Y** (towards the viewer), back is +Y, right is +X, left is −X, up is +Z.
 - The side the user looks at or uses faces the front. Text is readable from the front or from above.
-- Text on a vertical front face: \`translate([0, -depth / 2, height / 2]) rotate([90, 0, 0]) linear_extrude(1) text("LABEL", size = 6, halign = "center", valign = "center");\`
+- Clips, hooks and brackets with the same cross-section along one axis: draw the cross-section in 2D, extrude it along Z and print the part lying on an end face. The layers then run around the clip, and snapping it open does not pull them apart. Screw holes go through horizontally.
+- Text on a vertical front face:\`translate([0, -depth / 2, height / 2]) rotate([90, 0, 0]) linear_extrude(1) text("LABEL", size = 6, halign = "center", valign = "center");\`
 
 ## Rules for FDM printing
 
@@ -107,7 +108,7 @@ difference() {
 | Layer height | features in Z are multiples of 0.2 mm; details below 0.4 mm in XY do not print |
 | Clearance, moving parts | 0.2 mm per side (0.3–0.5 mm for a loose fit) |
 | Clearance, press fit | 0.1 mm per side |
-| Edges | 0.5–2 mm chamfer on outer edges; chamfer (not fillet) the edges on the bed |
+| Edges | 0.5–2 mm rounding or chamfer on every outer edge, also the top and bottom edges of an extruded profile (\`rounded_extrude\` in the reference); edges on the bed end in a 45° chamfer, not a fillet; screw holes and countersinks keep sharp edges |
 | Holes | horizontal holes print as slightly smaller ovals: add 0.2–0.4 mm, or use a teardrop shape above 8 mm |
 | Small holes | vertical holes shrink by about 0.2 mm; model screw clearance holes with the sizes below |
 | Corners | round inner corners of loaded parts (2 mm and more); sharp inner corners crack |
@@ -139,6 +140,7 @@ Metric screws (mm):
 - The model is empty: everything was subtracted, or a module is defined but never called.
 - A feature is on the back: remember front = −Y.
 - Round shapes look faceted in the final export: \`$fn\` is too low outside the preview.
+- The image is a quick preview because the full render took too long, often with spikes or missing faces: usually \`minkowski()\` on a body that is not convex or a sweep over a profile with many points. Rebuild the rounding with \`rounded_extrude\` from the reference instead of raising a timeout.
 
 ## After the first version
 

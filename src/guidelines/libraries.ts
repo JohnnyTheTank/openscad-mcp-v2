@@ -26,7 +26,7 @@ cuboid([60, 30, 6], rounding = 3, edges = "Z", anchor = BOTTOM) {
 - Copies: \`xcopies(spacing, n)\`, \`ycopies\`, \`grid_copies(spacing, n)\`, \`zrot_copies(n = 6, r = 30)\`, \`mirror_copy(LEFT)\`.
 - Screws (\`include <BOSL2/screws.scad>\`): \`screw_hole("M4", length = …, head = "flat" | "socket" | "none", counterbore = …)\`, \`nut_trap_inline(length, "M4")\`.
 - Threads (\`include <BOSL2/threading.scad>\`): \`threaded_rod(d = 10, l = 20, pitch = 1.5)\`, \`threaded_nut(nutwidth = 16, id = 10, h = 8, pitch = 1.5)\`.
-- Rounded profiles (\`include <BOSL2/rounding.scad>\`): \`offset_sweep(path, height, top = os_circle(r = 2))\`, \`rounded_prism(bottom, top, height, joint_top = …)\`.`,
+- Rounded profiles (\`include <BOSL2/rounding.scad>\`): \`offset_sweep(path, height, top = os_circle(r = 2))\`, \`rounded_prism(bottom, top, height, joint_top = …)\`. \`offset_sweep\` wants a simple path with few points (\`rect()\`, \`round_corners()\`). On a profile built with region \`union()\`/\`difference()\`/\`offset()\` and \`$fn = 128\` it produced self-intersecting faces and a full render over 60 s; use \`rounded_extrude\` from the reference for such profiles.`,
   NopSCADlib: `## NopSCADlib
 
 \`include <NopSCADlib/lib.scad>\` — a catalogue of real parts ("vitamins": screws, nuts, bearings, electronics) with their dimensions. Use it to look sizes up and to show a mock-up of the part that is held; the vitamins themselves are not printed and must not be in the exported model. Its own files emit deprecation warnings that can be ignored.
@@ -47,7 +47,7 @@ export function libraryGuidelines(libraries: LibraryInfo[], userLibraryPath?: st
   const out: string[] = ["# Installed OpenSCAD libraries"];
   if (libraries.length === 0) {
     out.push(
-      "No libraries are installed. Write plain OpenSCAD; the reference has modules for rounded boxes, chamfers and countersunk holes.",
+      "No libraries are installed. Write plain OpenSCAD; the reference has modules for rounded boxes, rounded extrusions, chamfers and countersunk holes.",
     );
   } else {
     out.push(

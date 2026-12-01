@@ -29,7 +29,7 @@ export const OPENSCAD_REFERENCE = `# OpenSCAD in short
 - \`translate([x, y, z])\`, \`rotate([x, y, z])\`, \`rotate(a, [vx, vy, vz])\`, \`scale([x, y, z])\`, \`mirror([x, y, z])\`, \`resize([x, y, z])\`, \`color("red")\`
 - \`union()\`, \`difference()\` (first child minus all others), \`intersection()\`
 - \`hull()\` wraps its children in a convex skin: the cheap way to rounded and tapered bodies.
-- \`minkowski()\` rounds every edge but is slow; keep \`$fn\` low on the rounding sphere.
+- \`minkowski()\` rounds every edge but is only fast on convex shapes with a low-\`$fn\` sphere. On a body that is not convex (a C-clip extruded from a profile) the full render did not finish in three minutes; use \`rounded_extrude\` below.
 
 ## Rounded and chamfered bodies without a library
 
@@ -38,6 +38,28 @@ export const OPENSCAD_REFERENCE = `# OpenSCAD in short
 module rounded_box(size, radius) {
   linear_extrude(size.z, convexity = 4) offset(r = radius) offset(delta = -radius) square([size.x, size.y], center = true);
 }
+
+// Extrudes the 2D children to \`height\` with rounded top edges and a bottom edge that is rounded
+// down to a 45° chamfer on the bed (printable without supports). Built from slices thinner than a
+// layer: fast and always a valid solid, also for C-profiles and other shapes that are not convex.
+// Round the vertical edges in the profile itself: offset(r = radius) offset(delta = -radius).
+// radius must stay below half of the thinnest wall of the profile.
+module rounded_extrude(height, radius, step = $preview ? 0.25 : 0.1) {
+  n = ceil(radius / step);
+  dz = radius / n;
+  knee = radius - radius / sqrt(2); // below this height the bottom edge is a 45° chamfer
+  function inset(d) = radius - sqrt(max(0, radius * radius - (radius - d) * (radius - d)));
+  for (i = [0 : n - 1]) {
+    d = (i + 0.5) * dz; // distance of the slice from the end face
+    translate([0, 0, i * dz]) linear_extrude(dz + 0.001, convexity = 10)
+      offset(delta = -(d >= knee ? inset(d) : inset(knee) + knee - d)) children();
+    translate([0, 0, height - (i + 1) * dz]) linear_extrude(dz + 0.001, convexity = 10)
+      offset(delta = -inset(d)) children();
+  }
+  translate([0, 0, radius]) linear_extrude(height - 2 * radius, convexity = 10) children();
+}
+// Usage: rounded_extrude(30, 1.5) offset(r = 1.5) offset(delta = -1.5) profile();
+// The slices multiply the facet count (a 68 mm C-clip: about 60,000 facets); that is fine for printing.
 
 // Chamfered top edge on a cylinder
 module chamfered_cylinder(d, h, chamfer) {

@@ -1,6 +1,7 @@
 /** Runs against the real OpenSCAD when it is installed; skipped otherwise. */
 import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { OPENSCAD_REFERENCE } from "../../src/guidelines/reference.js";
 import { locateOpenScad } from "../../src/openscad/locate.js";
 import { type Connected, connect, type TestEnv, testEnv } from "../helpers.js";
 
@@ -119,5 +120,32 @@ describe.skipIf(!real)("with the real OpenSCAD", () => {
     expect(r.text).toContain("OpenSCAD: FAILED");
     expect(r.text).toContain('"hole too large"');
     expect(r.data).toBeDefined();
+  });
+
+  it("renders the helper modules of the reference as closed solids", async () => {
+    const helpers = /## Rounded and chamfered bodies without a library\n\n```scad\n([\s\S]*?)```/.exec(
+      OPENSCAD_REFERENCE,
+    )?.[1];
+    expect(helpers).toContain("module rounded_extrude(");
+    const code = `${helpers}
+$fn = $preview ? 24 : 64;
+// PRINT ORIENTATION: flat on the bed, as modelled.
+difference() {
+  union() {
+    rounded_box([40, 20, 10], 3);
+    // a C-ring that is not convex, every outer edge rounded
+    translate([0, 30, 0]) rounded_extrude(12, 1.5) offset(r = 1.5) offset(delta = -1.5)
+      difference() { circle(d = 20); circle(d = 12); translate([-4, -12]) square([8, 8]); }
+    translate([30, 0, 0]) chamfered_cylinder(10, 12, 1);
+  }
+  translate([0, 0, 10]) countersunk_hole(4.5, 8.4, 10);
+}
+`;
+    const created = await mcp.call("create_design", { name: "smoke helpers", code, preview: false });
+    expect(created.text).toContain("OpenSCAD: OK (0 errors, 0 warnings).");
+    const analysis = await mcp.call("analyze_design", { name: "smoke-helpers" });
+    expect(analysis.text).toContain("Size: 55 × 50 × 12 mm (X × Y × Z).");
+    expect(analysis.text).toContain("Mesh: closed solid");
+    expect(analysis.data?.duration_ms).toBeLessThan(10_000);
   });
 });
