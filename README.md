@@ -174,6 +174,10 @@ Notes for coding agents are in [CLAUDE.md](CLAUDE.md).
 
 Successor of the web app vibecad (Next.js, OpenSCAD in WebAssembly, its own model calls). The design guidelines, the snapshot idea and the split between quick preview and final render come from there; the architecture does not.
 
+## Security
+
+Report vulnerabilities privately, see [SECURITY.md](SECURITY.md). It also describes what the server guards against and what it does not.
+
 ## License
 
 MIT
