@@ -9,7 +9,7 @@ import {
 } from "../../bench/agent.js";
 import { agentArgs, applyMessage, emptyRun } from "../../bench/claude-cli.js";
 import { checkScore, type DesignFacts, evaluate } from "../../bench/grade.js";
-import { judgeScore } from "../../bench/judge.js";
+import { judgeRequest, judgeScore } from "../../bench/judge.js";
 import { type BenchFile, combinedScore, markdown, type RunResult, summarize } from "../../bench/report.js";
 import { TASKS, type Task } from "../../bench/tasks.js";
 import { loadConfig } from "../../src/config.js";
@@ -89,6 +89,28 @@ describe("bench grading", () => {
       label: 'no overlap with {"show_overlap":true,"angle":180}: free when flat',
       detail: "touching (40 × 0 × 3 mm)",
     });
+  });
+
+  it("checks string parameters by their literal", () => {
+    const shown: Task = {
+      ...task,
+      checks: { params: [{ name: "^show$", equals: "print", label: "show is print" }] },
+    };
+    const check = (show: string) =>
+      evaluate(shown, { ...facts, assignments: { show } }, [[]]).find((c) => c.id === "param_0")!;
+    expect(check('"print"').pass).toBe(true);
+    expect(check('"assembled"').pass).toBe(false);
+    expect(check("print").pass).toBe(false);
+  });
+
+  it("tells the judge what each image shows", () => {
+    const pi4 = TASKS.find((t) => t.id === "pi4-case")!;
+    const captions = ["print layout as exported, iso", "assembled, lid on the base, iso"];
+    const text = judgeRequest(pi4, "The images", captions);
+    expect(text).toContain("1. print layout as exported, iso\n2. assembled, lid on the base, iso");
+    expect(text).toContain("Use them to judge features that only work when assembled.");
+    // Without extra views the judge is not told about them.
+    expect(judgeRequest(pi4, "The images", captions.slice(0, 1))).not.toContain("Use them to judge");
   });
 
   it("compares sorted sizes regardless of axis", () => {

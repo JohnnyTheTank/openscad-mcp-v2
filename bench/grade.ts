@@ -136,7 +136,11 @@ export function evaluate(task: Task, facts: DesignFacts | undefined, toolsByTurn
   for (const [n, p] of (c.params ?? []).entries()) {
     const re = new RegExp(p.name, "i");
     const hits = Object.entries(facts?.assignments ?? {}).filter(([k]) => re.test(k));
-    const pass = hits.some(([, v]) => Math.abs(Number(v) - p.equals) <= 0.001);
+    const pass = hits.some(([, v]) =>
+      typeof p.equals === "number"
+        ? Math.abs(Number(v) - p.equals) <= 0.001
+        : v.trim() === JSON.stringify(p.equals),
+    );
     add(
       `param_${n}`,
       p.label,

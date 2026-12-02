@@ -13,6 +13,13 @@ Hardening after a security audit of the local server (no critical or high findin
 - Echo output and the code of linked designs in `get_design` are marked as data, not instructions.
 - Limits: `export_design` with `parts: true` exports at most 20 parts, results show at most 30 errors, `measure_design` reads at most 256 MB of mesh, and the console parser no longer backtracks on very long lines.
 
+## Unreleased
+
+### Development
+
+- Benchmark: a task can give the judge more images than the six views of the print layout, rendered with parameter overrides and optionally cut open, each with a caption (`judgeViews`). The pi4-case task is version 2: its prompt names a `show` parameter ("print", "assembled"), and the judge also sees the case assembled from the iso and right sides and cut open across the long walls. In version 1 it saw only the print layout, where slots that the lid closes look like thin pillars and a snap fit is a line; all three 1.2.0 cases snapped correctly by measurement and scored 3 of 5.
+- Parameter checks in benchmark tasks also compare string values.
+
 ## 1.2.0 — 2026-12-01
 
 ### Added
