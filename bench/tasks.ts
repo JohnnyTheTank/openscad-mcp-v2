@@ -20,8 +20,8 @@ export interface Probe {
 export interface ParamCheck {
   /** Regular expression for the parameter name, case-insensitive. */
   name: string;
-  /** Some matching top-level parameter has this numeric value (± 0.001). */
-  equals: number;
+  /** Some matching top-level parameter has this value: a number (± 0.001) or a string. */
+  equals: number | string;
   label: string;
 }
 
@@ -34,6 +34,19 @@ export interface OverlapCheck {
   /** "none": no geometry at all (touching faces would fuse in print); "overlap": a volume. */
   expect: "none" | "overlap";
   label: string;
+}
+
+/**
+ * Images the judge gets besides the six views of the print layout: the design rendered with
+ * parameter overrides the prompt names (an assembled pose), optionally cut open. Parts that only
+ * show their function when assembled (a snap fit, a lid that closes slots) look broken otherwise.
+ */
+export interface JudgeView {
+  /** What the images show, told to the judge, e.g. "assembled, lid on the base". */
+  caption: string;
+  params: Record<string, number | boolean | string>;
+  views: ("iso" | "iso_back" | "front" | "back" | "left" | "right" | "top" | "bottom")[];
+  section?: { axis: "x" | "y" | "z"; at: number };
 }
 
 export interface ToolExpectation {
@@ -69,28 +82,45 @@ export interface Task {
   checks: Checks;
   /** What the judge rates from the images, 1–5 each. */
   rubric: string[];
+  /** More images for the judge, after the six views of the print layout. */
+  judgeViews?: JudgeView[];
 }
 
 export const TASKS: Task[] = [
   {
     id: "pi4-case",
-    version: 1,
+    // v2: the judge also sees the case assembled and cut open. In v1 it saw only the print layout,
+    // so snap fits and slots that the lid closes looked missing or weak (all three 1.2.0 cases
+    // snapped correctly by measurement and scored 3 of 5).
+    version: 2,
     title: "Raspberry Pi 4 case with snap-fit lid",
     prompt:
-      "Design a case for a Raspberry Pi 4 Model B (board 85 × 56 mm, 1.4 mm thick, four M2.5 mounting holes 58 × 49 mm apart, 3.5 mm from the left and the top edge). It needs standoffs for M2.5 screws, cut-outs for USB-C, the two micro-HDMI ports and the audio jack on the long side, and for the two USB pairs and Ethernet on the short side, plus a lid that snaps on. Print base and lid side by side: the base centred on the origin, the lid next to it at +X.",
+      'Design a case for a Raspberry Pi 4 Model B (board 85 × 56 mm, 1.4 mm thick, four M2.5 mounting holes 58 × 49 mm apart, 3.5 mm from the left and the top edge). It needs standoffs for M2.5 screws, cut-outs for USB-C, the two micro-HDMI ports and the audio jack on the long side, and for the two USB pairs and Ethernet on the short side, plus a lid that snaps on. Print base and lid side by side: the base centred on the origin, the lid next to it at +X. Give the design a parameter `show` with the values "print" (the default, the print layout) and "assembled" (the lid on the base, in place).',
     followups: ["Add ventilation slots to the lid above the CPU.", "Make the walls 2.5 mm thick."],
     checks: {
       bbox: { x: [150, 256], y: [60, 95], z: [15, 50] },
       probes: [{ at: [0, 0, 12], expect: "empty", label: "inside of the base is hollow" }],
-      params: [{ name: "wall", equals: 2.5, label: "a wall parameter is 2.5 mm" }],
+      params: [
+        { name: "wall", equals: 2.5, label: "a wall parameter is 2.5 mm" },
+        { name: "^show$", equals: "print", label: 'show defaults to "print" (the print layout)' },
+      ],
       tools: [{ turn: 2, tool: "set_parameters", label: "wall change through set_parameters" }],
     },
     rubric: [
       "Base and lid are recognisable as separate parts lying side by side",
       "Standoffs at the four mounting positions",
-      "Port cut-outs on a long side and a short side of the base",
-      "A snap-fit feature (latches, lip, clips) between lid and base",
+      "Port cut-outs on a long side and a short side of the assembled case",
+      "A snap-fit feature (latches, lip, clips) that holds the lid on the base",
       "Ventilation slots in the lid",
+    ],
+    judgeViews: [
+      { caption: "assembled, lid on the base", params: { show: "assembled" }, views: ["iso", "right"] },
+      {
+        caption: "assembled, cut open at x = 0 and seen from the right (cut faces orange)",
+        params: { show: "assembled" },
+        views: ["right"],
+        section: { axis: "x", at: 0 },
+      },
     ],
   },
   {

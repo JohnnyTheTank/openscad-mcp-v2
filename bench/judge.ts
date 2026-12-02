@@ -1,7 +1,8 @@
 /**
  * Optional image judge: renders the final design from six sides through the server's own
- * render_views and lets a model rate each rubric item 1–5. Only the images and the task text go
- * to the judge, not the code, so it rates what would be printed.
+ * render_views, plus the task's extra views (an assembled pose, a cut), and lets a model rate
+ * each rubric item 1–5. Only the images and the task text go to the judge, not the code, so it
+ * rates what would be printed.
  */
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -10,7 +11,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import type { Config } from "../src/config.js";
 import { connectServer } from "./agent.js";
 import { claudeStructured } from "./claude-cli.js";
-import type { Task } from "./tasks.js";
+import type { JudgeView, Task } from "./tasks.js";
 
 export const JUDGE_VIEWS = ["iso", "iso_back", "front", "top", "right", "bottom"] as const;
 
@@ -55,25 +56,70 @@ export function judgeScore(items: JudgeItem[]): number {
   return (mean - 1) / 4;
 }
 
-/** The six views of the final design as base64 PNGs, rendered by the server itself. */
-export async function renderJudgeViews(config: Config, design: string): Promise<string[]> {
+export interface JudgeImage {
+  /** What the image shows, as the judge is told. */
+  caption: string;
+  /** Base64 PNG. */
+  data: string;
+}
+
+const PRINT = "print layout as exported";
+
+/** The images of a call to render_views, in the order asked for. */
+function images(content: unknown): string[] {
+  return ((content ?? []) as { type: string; data?: string }[])
+    .filter((b) => b.type === "image" && b.data)
+    .map((b) => b.data!);
+}
+
+/**
+ * The six views of the final design, then the task's extra views, rendered by the server itself.
+ * An extra view that fails to render is left out; the print layout alone still gets judged.
+ */
+export async function renderJudgeViews(
+  config: Config,
+  design: string,
+  extra: JudgeView[] = [],
+): Promise<JudgeImage[]> {
   const mcp = await connectServer(config);
   try {
-    const r = await mcp.client.callTool({
+    const out: JudgeImage[] = [];
+    const main = await mcp.client.callTool({
       name: "render_views",
       arguments: { name: design, views: [...JUDGE_VIEWS] },
     });
-    return ((r.content ?? []) as { type: string; data?: string }[])
-      .filter((b) => b.type === "image" && b.data)
-      .map((b) => b.data!);
+    images(main.content).forEach((data, i) => {
+      out.push({ caption: `${PRINT}, ${JUDGE_VIEWS[i]}`, data });
+    });
+    for (const v of extra) {
+      const r = await mcp.client.callTool({
+        name: "render_views",
+        arguments: {
+          name: design,
+          views: v.views,
+          params: v.params,
+          ...(v.section ? { section: v.section } : {}),
+        },
+      });
+      if (r.isError) continue;
+      const got = images(r.content);
+      if (got.length !== v.views.length) continue;
+      got.forEach((data, i) => {
+        out.push({ caption: `${v.caption}, ${v.views[i]}`, data });
+      });
+    }
+    return out;
   } finally {
     await mcp.close();
   }
 }
 
-export function judgeRequest(task: Task, images: string): string {
+export function judgeRequest(task: Task, images: string, captions: string[]): string {
+  const extra = captions.some((c) => !c.startsWith(PRINT));
   return [
-    `You rate a 3D-printable part designed from the requests below. ${images} show the final model from these sides, in order: ${JUDGE_VIEWS.join(", ")}. Front is −Y, up is +Z, the part lies on the bed in its print orientation.`,
+    `You rate a 3D-printable part designed from the requests below. ${images} show the final model, in this order:`,
+    ...captions.map((c, i) => `${i + 1}. ${c}`),
+    `Front is −Y, up is +Z; in the print layout the parts lie on the bed in their print orientation.${extra ? " The images after the print layout show the same design with parameters set as named (for example assembled, or cut open with the cut faces in orange): they are not printed, but they show how the parts go together. Use them to judge features that only work when assembled." : ""}`,
     "",
     "Requests, in order:",
     ...[task.prompt, ...task.followups].map((p, i) => `${i + 1}. ${p}`),
@@ -94,11 +140,11 @@ export async function judgeDesign(
   design: string,
   model: string,
 ): Promise<JudgeResult> {
-  const views = await renderJudgeViews(config, design);
+  const views = await renderJudgeViews(config, design, task.judgeViews);
   if (views.length === 0) return noImages();
-  const images: Anthropic.ImageBlockParam[] = views.map((data) => ({
+  const images: Anthropic.ImageBlockParam[] = views.map((v) => ({
     type: "image",
-    source: { type: "base64", media_type: "image/png", data },
+    source: { type: "base64", media_type: "image/png", data: v.data },
   }));
   const res = await anthropic.messages.create({
     model,
@@ -106,7 +152,20 @@ export async function judgeDesign(
     thinking: { type: "adaptive" },
     output_config: { effort: "medium", format: { type: "json_schema", schema: SCHEMA } },
     messages: [
-      { role: "user", content: [...images, { type: "text", text: judgeRequest(task, "The images") }] },
+      {
+        role: "user",
+        content: [
+          ...images,
+          {
+            type: "text",
+            text: judgeRequest(
+              task,
+              "The images",
+              views.map((v) => v.caption),
+            ),
+          },
+        ],
+      },
     ],
   });
   if (res.stop_reason !== "end_turn")
@@ -126,18 +185,26 @@ export async function judgeDesignCli(
   design: string,
   model: string,
 ): Promise<JudgeResult> {
-  const views = await renderJudgeViews(config, design);
+  const views = await renderJudgeViews(config, design, task.judgeViews);
   if (views.length === 0) return noImages();
   const dir = await mkdtemp(path.join(os.tmpdir(), "openscad-judge-"));
   try {
     const files = await Promise.all(
-      views.map(async (data, i) => {
-        const file = path.join(dir, `${i + 1}-${JUDGE_VIEWS[i]}.png`);
-        await writeFile(file, Buffer.from(data, "base64"));
+      views.map(async (v, i) => {
+        const slug = v.caption
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-|-$/g, "");
+        const file = path.join(dir, `${String(i + 1).padStart(2, "0")}-${slug}.png`);
+        await writeFile(file, Buffer.from(v.data, "base64"));
         return file;
       }),
     );
-    const prompt = `${judgeRequest(task, `The ${files.length} PNG files listed here (read every one with the Read tool before rating)`)}\n\nFiles:\n${files.map((f) => `- ${f}`).join("\n")}`;
+    const prompt = `${judgeRequest(
+      task,
+      `The ${files.length} PNG files listed here (read every one with the Read tool before rating)`,
+      views.map((v) => v.caption),
+    )}\n\nFiles, in the same order:\n${files.map((f) => `- ${f}`).join("\n")}`;
     const r = await claudeStructured({ model, prompt, schema: SCHEMA, cwd: dir, tools: ["Read"] });
     if (!r.output) return { items: [], score: 0, notes: `Judge failed: ${r.error}` };
     const parsed = r.output as { items: JudgeItem[]; notes: string };
