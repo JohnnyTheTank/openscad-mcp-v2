@@ -188,6 +188,10 @@ difference() {
     expect(created.text).toContain("OpenSCAD: OK (0 errors, 0 warnings).");
     const layout = await mcp.call("analyze_design", { name: "smoke-fit" });
     expect(layout.text).toContain("Size: 50 × 30 × 12 mm (X × Y × Z). Bounding box: X -25 … 25");
+    // The pattern prints without supports, and the analysis says so.
+    expect(layout.text).toContain(
+      "Overhangs (faces more than 45° from vertical that point down and are not on the bed): none.",
+    );
     const section = await mcp.call("render_views", {
       name: "smoke-fit",
       section: { axis: "y" },
@@ -215,6 +219,17 @@ difference() {
       params: { show_overlap: true, clearance: -0.5 },
     });
     expect(tight.text).toContain("Size: 10 × 10 × 8 mm");
+    // The same two checks in one call.
+    const both = await mcp.call("analyze_design", {
+      name: "smoke-fit",
+      params: { show_overlap: true },
+      variants: [
+        { label: "as designed", params: {} },
+        { label: "too tight", params: { clearance: -0.5 } },
+      ],
+    });
+    expect(both.text).toMatch(/Variant "as designed"[^\n]*\n- Empty: /);
+    expect(both.text).toMatch(/Variant "too tight"[^\n]*\n- Size: 10 × 10 × 8 mm/);
     const views = await mcp.call("update_design", {
       name: "smoke-fit",
       edits: [{ old_string: "clearance = 0.2;", new_string: "clearance = 0.25;" }],
@@ -227,6 +242,34 @@ difference() {
     expect(parts.text).toContain('Exported 2 of 2 parts of "smoke-fit"');
     expect(parts.text).toMatch(/Part "socket": .*-socket\.stl[\s\S]*Size: 30 × 30 × 10 mm/);
     expect(parts.text).toMatch(/Part "peg": .*-peg\.stl[\s\S]*Size: 10 × 10 × 12 mm/);
+  });
+
+  it("finds the overhangs of a mushroom and lets a 45° chamfer pass", async () => {
+    const code = `// PRINT ORIENTATION: stem down, no supports needed
+$fn = 64;
+difference() {
+  union() {
+    cylinder(d = 10, h = 20);
+    translate([0, 0, 20]) cylinder(d = 40, h = 5);
+    translate([30, -10, 0]) cube([20, 20, 15]);
+    // A ledge under the block's right side with a 45° underside
+    translate([50, -10, 5]) rotate([-90, 0, 0]) linear_extrude(20) polygon([[0, 0], [0, -10], [10, -10]]);
+  }
+  // A horizontal hole through block and ledge
+  translate([25, 0, 7]) rotate([0, 90, 0]) cylinder(d = 5, h = 40);
+}
+`;
+    await mcp.call("create_design", { name: "smoke mushroom", code, preview: false });
+    const r = await mcp.call("analyze_design", { name: "smoke-mushroom" });
+    // The cap's underside, a ring of π (20² − 5²) mm², and the top of the hole; not the chamfer.
+    expect(r.text).toContain("2 regions");
+    expect(r.text).toMatch(
+      /- 117\d\.\d+ mm², flat \(a ceiling\), z = 20, X -20 … 20, Y -20 … 20, narrowest 40 mm/,
+    );
+    expect(r.text).toMatch(
+      /- \d+(\.\d+)? mm², sloped, up to \d+° from vertical, z [\d.]+ … [\d.]+, X 30 … [\d.]+, Y -1\.77 … 1\.77, narrowest 3\.54 mm/,
+    );
+    expect(r.text).toContain("The print orientation in the code says no supports");
   });
 
   it("stops the hinge recipe's filled knuckles a few degrees past flat", async () => {

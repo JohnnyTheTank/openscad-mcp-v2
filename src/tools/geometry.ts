@@ -31,6 +31,38 @@ export function selectPrinters(
 /** Tolerance for "sits on the bed": exports are exact, but a hair off is not worth a warning. */
 const BED_EPS = 0.01;
 
+/** Off the bed: what to do about it, or undefined when the lowest point is on z = 0. */
+function bedWarning(minZ: number): string | undefined {
+  if (minZ > BED_EPS) {
+    return `The part starts at z = ${mm(minZ)} mm, above the bed. Move it down so its lowest face is on z = 0.`;
+  }
+  if (minZ < -BED_EPS) {
+    return `The part reaches ${mm(-minZ)} mm below z = 0. Move it up so its lowest face is on z = 0.`;
+  }
+  return undefined;
+}
+
+const sizeText = (g: Geometry) => `${mm(g.size[0])} × ${mm(g.size[1])} × ${mm(g.size[2])} mm (X × Y × Z)`;
+const boxText = (g: Geometry) =>
+  `X ${mm(g.min[0])} … ${mm(g.max[0])}, Y ${mm(g.min[1])} … ${mm(g.max[1])}, Z ${mm(g.min[2])} … ${mm(g.max[2])}`;
+
+/** Size, bounding box, closedness and bed contact in one line: one variant of analyze_design. */
+export function briefGeometry(geometry: Geometry): { line: string; data: Record<string, unknown> } {
+  const bed = bedWarning(geometry.min[2]);
+  const closed = geometry.closed
+    ? "closed solid"
+    : "closedness not checked (one object without boolean operations)";
+  return {
+    line: `Size: ${sizeText(geometry)}; bounding box ${boxText(geometry)}; ${closed}; ${bed ? `not on the bed. ${bed}` : "lowest point on z = 0."}`,
+    data: {
+      size_mm: geometry.size,
+      bounding_box: { min: geometry.min, max: geometry.max },
+      closed_solid: geometry.closed ?? null,
+      on_bed: bed === undefined,
+    },
+  };
+}
+
 export function describeGeometry(
   geometry: Geometry,
   printers: PrinterProfile[],
@@ -39,9 +71,7 @@ export function describeGeometry(
   const [x, y, z] = geometry.size;
   const warnings: string[] = [];
   const lines: string[] = [];
-  lines.push(
-    `Size: ${mm(x)} × ${mm(y)} × ${mm(z)} mm (X × Y × Z). Bounding box: X ${mm(geometry.min[0])} … ${mm(geometry.max[0])}, Y ${mm(geometry.min[1])} … ${mm(geometry.max[1])}, Z ${mm(geometry.min[2])} … ${mm(geometry.max[2])}.`,
-  );
+  lines.push(`Size: ${sizeText(geometry)}. Bounding box: ${boxText(geometry)}.`);
   const counts = `${geometry.facets !== undefined ? `, ${geometry.facets} facets` : ""}${geometry.vertices !== undefined ? `, ${geometry.vertices} vertices` : ""}`;
   if (geometry.closed) {
     lines.push(`Mesh: closed solid${counts}.`);
@@ -51,16 +81,9 @@ export function describeGeometry(
       `Mesh: one object without boolean operations${counts}; OpenSCAD checks closedness only for the result of union, difference or intersection. Primitives and extrusions are closed; a polyhedron() with a missing or flipped face is not caught here.`,
     );
   }
-  const minZ = geometry.min[2];
-  if (minZ > BED_EPS) {
-    warnings.push(
-      `The part starts at z = ${mm(minZ)} mm, above the bed. Move it down so its lowest face is on z = 0.`,
-    );
-  } else if (minZ < -BED_EPS) {
-    warnings.push(`The part reaches ${mm(-minZ)} mm below z = 0. Move it up so its lowest face is on z = 0.`);
-  } else {
-    lines.push("Bed contact: the lowest point is on z = 0.");
-  }
+  const bed = bedWarning(geometry.min[2]);
+  if (bed) warnings.push(bed);
+  else lines.push("Bed contact: the lowest point is on z = 0.");
   if (Math.max(x, y, z) < 2) {
     warnings.push("The whole part is smaller than 2 mm. Check the units: dimensions are millimetres.");
   }

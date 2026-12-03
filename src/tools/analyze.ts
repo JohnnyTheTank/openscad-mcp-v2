@@ -1,12 +1,23 @@
-/** analyze_design: the real size of the model and whether it fits the printer. */
-import { mkdtemp, rm } from "node:fs/promises";
+/** analyze_design: the real size of the model, whether it fits the printer, and its overhangs. */
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import * as z from "zod/v4";
-import { buildModel, formatValidation, type Validation } from "../openscad/engine.js";
+import { UserError } from "../errors.js";
+import { findOverhangs, type OverhangReport } from "../mesh/overhang.js";
+import { parseBinaryStl } from "../mesh/stl.js";
+import type { Params } from "../openscad/args.js";
+import {
+  type BuildOutcome,
+  buildModel,
+  type DesignRef,
+  formatValidation,
+  type Validation,
+} from "../openscad/engine.js";
 import { readDesign } from "../workspace/designs.js";
 import { designName, externalNote, validationData } from "./designs.js";
-import { describeGeometry, selectPrinters } from "./geometry.js";
+import { briefGeometry, describeGeometry, mm, printOrientation, selectPrinters } from "./geometry.js";
+import { MAX_STL_BYTES } from "./measure.js";
 import { duration, paramsArg, READ, result, safe, type ToolEnv } from "./util.js";
 
 export const printerArg = z
@@ -19,6 +30,13 @@ export const printerArg = z
 
 /** Below this thickness a result is a face where two parts touch, not an overlapping volume. */
 const FLAT_MM = 0.01;
+
+/** At most this many variants per call: each is a full render. */
+export const MAX_VARIANTS = 4;
+/** Variants rendered at the same time. */
+const PARALLEL = 2;
+/** Overhang regions listed one by one; the rest are summed up. */
+const SHOWN_REGIONS = 8;
 
 /** The axis along which the geometry has no thickness, if any. */
 export function flatAxis(size: [number, number, number]): "x" | "y" | "z" | undefined {
@@ -34,30 +52,137 @@ export function isEmptyModel(report: Validation): boolean {
   );
 }
 
+const EMPTY_TEXT =
+  "Empty: with these parameter overrides the model has no geometry. If the overrides switch on an overlap check (an intersection of two parts), the parts do not overlap.";
+const touchingText = (axis: string) =>
+  `Touching only: the result is 0 mm thick in ${axis.toUpperCase()}, a face and not a volume. If the overrides switch on an overlap check, the parts touch there (for example a lid resting on a rim) but do not overlap.`;
+
+/** "no supports", "without supports", "supports: none", "support-free" */
+const NO_SUPPORTS =
+  /\b(no|without|none)\b[^.;]{0,20}\bsupports?\b|\bsupports?\b[^.;]{0,10}\b(none|not needed)\b|support-?free/i;
+
+/** The overhang regions in text form, largest first. */
+export function formatOverhangs(report: OverhangReport, orientation: string | undefined): string[] {
+  const head = `Overhangs (faces more than ${report.limitDeg}° from vertical that point down and are not on the bed)`;
+  if (report.regions.length === 0) return [`${head}: none.`];
+  const lines = [
+    `${head}: ${report.regions.length} region${report.regions.length === 1 ? "" : "s"}, ${mm(report.totalArea)} mm² in total. Largest first; "narrowest" is the smaller of the X and Y extent, the span of a bridge or the width of a ledge:`,
+  ];
+  for (const r of report.regions.slice(0, SHOWN_REGIONS)) {
+    const z = r.max[2] - r.min[2] < 0.01 ? `z = ${mm(r.min[2])}` : `z ${mm(r.min[2])} … ${mm(r.max[2])}`;
+    lines.push(
+      `- ${mm(r.area)} mm², ${r.flat ? "flat (a ceiling)" : `sloped, up to ${Math.round(r.maxAngle)}° from vertical`}, ${z}, X ${mm(r.min[0])} … ${mm(r.max[0])}, Y ${mm(r.min[1])} … ${mm(r.max[1])}, narrowest ${mm(r.narrowest)} mm`,
+    );
+  }
+  const rest = report.regions.slice(SHOWN_REGIONS);
+  if (rest.length) {
+    lines.push(
+      `- … ${rest.length} more region${rest.length === 1 ? "" : "s"}, ${mm(rest.reduce((s, r) => s + r.area, 0))} mm² together`,
+    );
+  }
+  lines.push(
+    "Whether a region needs supports depends on what holds it: a flat region between two walls is a bridge (guidelines: under 50 mm), the top of a small horizontal hole usually prints, a ledge that sticks out does not. Chamfer an overhang to 45° or turn the part to avoid supports.",
+  );
+  if (orientation && NO_SUPPORTS.test(orientation)) {
+    lines.push("The print orientation in the code says no supports: check the regions above against it.");
+  }
+  return lines;
+}
+
+function overhangData(report: OverhangReport): Record<string, unknown> {
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  return {
+    limit_deg: report.limitDeg,
+    total_area_mm2: r2(report.totalArea),
+    regions: report.regions.slice(0, SHOWN_REGIONS).map((r) => ({
+      area_mm2: r2(r.area),
+      min: r.min.map(r2),
+      max: r.max.map(r2),
+      narrowest_mm: r2(r.narrowest),
+      max_angle_deg: Math.round(r.maxAngle),
+      flat: r.flat,
+    })),
+    region_count: report.regions.length,
+  };
+}
+
+/** Runs `fn` over `items` with at most `limit` running at once; results keep the input order. */
+async function inBatches<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]!);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
+
 export function registerAnalyzeTools(env: ToolEnv) {
   const { server, config } = env;
+
+  /** One full render into a binary STL in `dir`. */
+  const build = async (
+    bin: string,
+    design: DesignRef,
+    dir: string,
+    params: Params | undefined,
+    signal: AbortSignal,
+  ) => buildModel(bin, design, config, { out: path.join(dir, "model.stl"), format: "stl", params, signal });
 
   server.registerTool(
     "analyze_design",
     {
       title: "Analyze a design",
       description:
-        "OpenSCAD: renders the final geometry of a design and reports its size and bounding box in mm, facet count, whether the mesh is a closed solid, whether the part sits on z = 0, and whether it fits the build volume of each configured printer (also turned 90° around Z). Writes no file. `params` analyzes a variant without changing the design; a variant without geometry (for example an intersection of two parts that do not touch) is reported as empty, not as an error, and one without thickness (parts that only touch) as touching.",
-      inputSchema: z.object({ name: designName, printer: printerArg, params: paramsArg }),
+        "OpenSCAD: renders the final geometry of a design and reports its size and bounding box in mm, facet count, whether the mesh is a closed solid, whether the part sits on z = 0, whether it fits the build volume of each configured printer (also turned 90° around Z), and its overhangs: regions of faces more than 45° from vertical that point down and are not on the bed, with area, position and narrowest width. Writes no file. `params` analyzes a variant without changing the design; a variant without geometry (for example an intersection of two parts that do not touch) is reported as empty, not as an error, and one without thickness (parts that only touch) as touching. `variants` analyzes up to 4 variants in one call (each a full render, `params` applies to all of them), with size, closedness, bed contact, empty and touching per variant, without printer fit and overhangs.",
+      inputSchema: z.object({
+        name: designName,
+        printer: printerArg,
+        params: paramsArg,
+        variants: z
+          .array(
+            z.object({
+              label: z.string().min(1).max(60).describe('What the variant shows, e.g. "lid closed".'),
+              params: paramsArg.unwrap().describe("Parameter overrides of this variant, on top of `params`."),
+            }),
+          )
+          .min(1)
+          .max(MAX_VARIANTS)
+          .optional()
+          .describe(
+            'Several variants in one call, e.g. overlap checks in different poses: [{label: "closed", params: {show_overlap: true, angle: 0}}, {label: "past the stop", params: {show_overlap: true, angle: 195}}].',
+          ),
+      }),
       annotations: READ,
     },
-    safe(async ({ name, printer, params }, ctx) => {
+    safe(async ({ name, printer, params, variants }, ctx) => {
       const design = await readDesign(config, name);
-      const printers = selectPrinters(config.printers, printer);
       const { bin } = await env.openscad();
+      const signal = ctx.mcpReq.signal;
       const tmp = await mkdtemp(path.join(os.tmpdir(), "openscad-mcp-analyze-"));
       try {
-        const built = await buildModel(bin, design, config, {
-          out: path.join(tmp, "model.3mf"),
-          format: "3mf",
-          params,
-          signal: ctx.mcpReq.signal,
-        });
+        if (variants) {
+          if (printer !== undefined) {
+            throw new UserError("`printer` applies to a single analysis; leave it out with `variants`.");
+          }
+          const runs = await inBatches(
+            variants.map((v, i) => ({ ...v, i })),
+            PARALLEL,
+            async (v) => {
+              const dir = path.join(tmp, String(v.i));
+              await rm(dir, { recursive: true, force: true });
+              const merged = { ...params, ...v.params };
+              return { label: v.label, params: merged, built: await build(bin, design, dir, merged, signal) };
+            },
+          );
+          return variantResult(design, runs);
+        }
+
+        const printers = selectPrinters(config.printers, printer);
+        const built = await build(bin, design, tmp, params, signal);
         const head = `Design "${design.paths.slug}", version ${design.meta.version} (full render, ${duration(built.report.durationMs)}).`;
         const overrides = Object.keys(params ?? {});
         const note = overrides.length
@@ -69,7 +194,7 @@ export function registerAnalyzeTools(env: ToolEnv) {
               head,
               note,
               externalNote(design.external),
-              "Empty: with these parameter overrides the model has no geometry. If the overrides switch on an overlap check (an intersection of two parts), the parts do not overlap.",
+              EMPTY_TEXT,
               formatValidation({ ...built.report, ok: true, errors: [] }),
             ]
               .filter(Boolean)
@@ -98,17 +223,31 @@ export function registerAnalyzeTools(env: ToolEnv) {
         }
         const geo = describeGeometry(built.geometry, printers, design.code);
         const flat = overrides.length ? flatAxis(built.geometry.size) : undefined;
-        const touching = flat
-          ? `Touching only: the result is 0 mm thick in ${flat.toUpperCase()}, a face and not a volume. If the overrides switch on an overlap check, the parts touch there (for example a lid resting on a rim) but do not overlap.`
-          : undefined;
+        // A face has no overhangs worth listing, and a huge mesh is not read into memory.
+        let overhangLines: string[] = [];
+        let overhangs: Record<string, unknown> | undefined;
+        if (!flat && (built.bytes ?? 0) <= MAX_STL_BYTES) {
+          const report = findOverhangs(parseBinaryStl(await readFile(built.file)));
+          overhangLines = formatOverhangs(report, printOrientation(design.code));
+          overhangs = overhangData(report);
+        }
         return result(
-          [head, note, externalNote(design.external), touching, ...geo.lines, formatValidation(built.report)]
+          [
+            head,
+            note,
+            externalNote(design.external),
+            flat ? touchingText(flat) : undefined,
+            ...geo.lines,
+            ...overhangLines,
+            formatValidation(built.report),
+          ]
             .filter(Boolean)
             .join("\n"),
           {
             name: design.paths.slug,
             version: design.meta.version,
             ...geo.data,
+            ...(overhangs ? { overhangs } : {}),
             ...(flat ? { touching_only: true } : {}),
             ...validationData(built.report),
           },
@@ -118,4 +257,48 @@ export function registerAnalyzeTools(env: ToolEnv) {
       }
     }),
   );
+}
+
+/** One section per variant: empty, touching, a size, or the errors of a failed run. */
+function variantResult(
+  design: Awaited<ReturnType<typeof readDesign>>,
+  runs: { label: string; params: Params; built: BuildOutcome }[],
+) {
+  const lines = [
+    `Design "${design.paths.slug}", version ${design.meta.version}: ${runs.length} variant${runs.length === 1 ? "" : "s"}, each a full render.`,
+  ];
+  const note = externalNote(design.external);
+  if (note) lines.push(note);
+  const data: Record<string, unknown>[] = [];
+  for (const { label, params, built } of runs) {
+    const overrides = Object.entries(params)
+      .map(([k, v]) => `${k} = ${JSON.stringify(v)}`)
+      .join(", ");
+    lines.push(`Variant "${label}" (${overrides || "no overrides"}; ${duration(built.report.durationMs)}):`);
+    const entry: Record<string, unknown> = { label, params };
+    if (isEmptyModel(built.report)) {
+      const clean = { ...built.report, ok: true, errors: [] };
+      lines.push(`- ${EMPTY_TEXT}`, formatValidation(clean));
+      Object.assign(entry, { empty: true, ...validationData(clean) });
+    } else if (!built.geometry || !built.file) {
+      lines.push(formatValidation(built.report), "- No geometry to analyze.");
+      Object.assign(entry, validationData(built.report));
+    } else {
+      const flat = flatAxis(built.geometry.size);
+      const brief = briefGeometry(built.geometry);
+      lines.push(
+        ...(flat ? [`- ${touchingText(flat)}`] : []),
+        `- ${brief.line}`,
+        formatValidation(built.report),
+      );
+      Object.assign(entry, brief.data, flat ? { touching_only: true } : {}, validationData(built.report));
+    }
+    data.push(entry);
+  }
+  return result(lines.join("\n"), {
+    name: design.paths.slug,
+    version: design.meta.version,
+    variants: data,
+    ok: data.every((d) => d.ok === true),
+  });
 }
