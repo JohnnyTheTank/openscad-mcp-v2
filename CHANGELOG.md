@@ -1,19 +1,6 @@
 # Changelog — openscad-mcp-v2
 
-## 1.2.1 — 2026-12-01
-
-### Security
-
-Hardening after a security audit of the local server (no critical or high findings):
-
-- A design's file is read only when it is a regular file of at most 1 MB; a workspace design whose file is a symlink out of the workspace, and a linked design whose file now points to something other than a `.scad` file, are refused instead of being shown to the model.
-- Files are written through a temporary file with a random name that is created exclusively, so a symlink placed next to a linked file in a shared folder is not followed. The same for the partial file of an export.
-- `link_file` refuses files whose name starts with `-`: OpenSCAD read such a name as an option.
-- Results name the files a design reads from outside its folder with `include`, `use`, `import` or `surface` (`outside_files`), because OpenSCAD lets code read any file it can parse or import.
-- Echo output and the code of linked designs in `get_design` are marked as data, not instructions.
-- Limits: `export_design` with `parts: true` exports at most 20 parts, results show at most 30 errors, `measure_design` reads at most 256 MB of mesh, and the console parser no longer backtracks on very long lines.
-
-## Unreleased
+## 1.3.0 — 2026-12-03
 
 ### Added
 
@@ -28,9 +15,21 @@ Hardening after a security audit of the local server (no critical or high findin
 
 - Benchmark: a seventh task, `edit-file`, changes a wall hook the user already has in a folder outside the workspace. It checks that the file was linked and edited in place and still has at least 70 % of its lines. Tasks can bring such files (`files`, `{dir}` in the prompts).
 - Benchmark: the planetary task is version 2: the follow-up says the carrier is stacked above the planets. In version 1 two of three runs laid it beside the gears.
-
 - Benchmark: a task can give the judge more images than the six views of the print layout, rendered with parameter overrides and optionally cut open, each with a caption (`judgeViews`). The pi4-case task is version 2: its prompt names a `show` parameter ("print", "assembled"), and the judge also sees the case assembled from the iso and right sides and cut open across the long walls. In version 1 it saw only the print layout, where slots that the lid closes look like thin pillars and a snap fit is a line; all three 1.2.0 cases snapped correctly by measurement and scored 3 of 5.
 - Parameter checks in benchmark tasks also compare string values.
+
+## 1.2.1 — 2026-12-01
+
+### Security
+
+Hardening after a security audit of the local server (no critical or high findings):
+
+- A design's file is read only when it is a regular file of at most 1 MB; a workspace design whose file is a symlink out of the workspace, and a linked design whose file now points to something other than a `.scad` file, are refused instead of being shown to the model.
+- Files are written through a temporary file with a random name that is created exclusively, so a symlink placed next to a linked file in a shared folder is not followed. The same for the partial file of an export.
+- `link_file` refuses files whose name starts with `-`: OpenSCAD read such a name as an option.
+- Results name the files a design reads from outside its folder with `include`, `use`, `import` or `surface` (`outside_files`), because OpenSCAD lets code read any file it can parse or import.
+- Echo output and the code of linked designs in `get_design` are marked as data, not instructions.
+- Limits: `export_design` with `parts: true` exports at most 20 parts, results show at most 30 errors, `measure_design` reads at most 256 MB of mesh, and the console parser no longer backtracks on very long lines.
 
 ## 1.2.0 — 2026-12-01
 
