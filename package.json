@@ -1,6 +1,6 @@
 {
   "name": "openscad-mcp-v2",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "description": "MCP server for OpenSCAD: describe a 3D-printable part in Claude, Cursor, VS Code or any MCP client and get checked, rendered, versioned parametric SCAD code and a 3MF/STL for your slicer",
   "type": "module",
   "license": "MIT",
