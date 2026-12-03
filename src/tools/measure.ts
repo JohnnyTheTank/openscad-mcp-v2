@@ -20,7 +20,7 @@ const label = z.string().max(60).optional().describe('What is measured, e.g. "ga
 const MAX_SEGMENTS = 40;
 
 /** A larger STL is not read into memory: a model that big is not a printable part. */
-const MAX_STL_BYTES = 256 * 1024 * 1024;
+export const MAX_STL_BYTES = 256 * 1024 * 1024;
 
 const where = (p: Vec3) => `(${p.map(mm).join(", ")})`;
 

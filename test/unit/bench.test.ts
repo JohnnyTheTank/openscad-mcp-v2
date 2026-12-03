@@ -8,10 +8,10 @@ import {
   toToolResultContent,
 } from "../../bench/agent.js";
 import { agentArgs, applyMessage, emptyRun } from "../../bench/claude-cli.js";
-import { checkScore, type DesignFacts, evaluate } from "../../bench/grade.js";
+import { checkScore, type DesignFacts, evaluate, keptLineShare } from "../../bench/grade.js";
 import { judgeRequest, judgeScore } from "../../bench/judge.js";
 import { type BenchFile, combinedScore, markdown, type RunResult, summarize } from "../../bench/report.js";
-import { TASKS, type Task } from "../../bench/tasks.js";
+import { TASKS, type Task, withFilesDir } from "../../bench/tasks.js";
 import { loadConfig } from "../../src/config.js";
 
 const task: Task = {
@@ -142,6 +142,45 @@ describe("bench grading", () => {
     expect(new Set(TASKS.map((t) => t.id)).size).toBe(TASKS.length);
     for (const t of TASKS)
       for (const p of t.checks.params ?? []) expect(() => new RegExp(p.name)).not.toThrow();
+  });
+
+  it("names a file of its own for every linked check", () => {
+    for (const t of TASKS) {
+      if (t.checks.linked) expect(t.files?.[t.checks.linked.file], t.id).toBeTypeOf("string");
+      if (t.files) expect(t.prompt, t.id).toContain("{dir}/");
+    }
+  });
+
+  it("puts the files' folder into prompt and follow-ups", () => {
+    const t = withFilesDir(
+      { ...task, prompt: "open {dir}/a.scad", followups: ["and {dir}/b.scad"] },
+      "/tmp/x",
+    );
+    expect([t.prompt, ...t.followups]).toEqual(["open /tmp/x/a.scad", "and /tmp/x/b.scad"]);
+  });
+
+  it("checks that a linked file was edited in place and kept most of its lines", () => {
+    const linked: Task = { ...task, checks: { linked: { file: "hook.scad", minKeptLines: 0.7 } } };
+    const ids = (f: DesignFacts) =>
+      evaluate(linked, f, [[]]).filter((c) => c.id === "linked" || c.id === "kept_lines");
+    expect(ids({ ...facts, linkedFile: "hook.scad", keptLines: 0.9 }).map((c) => c.pass)).toEqual([
+      true,
+      true,
+    ]);
+    expect(ids({ ...facts, linkedFile: "hook.scad", keptLines: 0.5 }).map((c) => c.pass)).toEqual([
+      true,
+      false,
+    ]);
+    // Copied into the workspace instead of linked.
+    expect(ids(facts).map((c) => [c.pass, c.detail])).toEqual([
+      [false, "not a linked design"],
+      [false, "not a linked design"],
+    ]);
+  });
+
+  it("counts kept lines as a multiset, ignoring indentation and blank lines", () => {
+    expect(keptLineShare("a\n  b\n\nb\nc\n", "a\nb\nx\n")).toBe(2 / 4);
+    expect(keptLineShare("a\nb\n", "    a\n b\n// new\n")).toBe(1);
   });
 });
 

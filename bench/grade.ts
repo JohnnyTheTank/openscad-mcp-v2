@@ -44,6 +44,9 @@ export interface DesignFacts {
   assignments: Record<string, string>;
   probes: ProbeResult[];
   overlaps: OverlapResult[];
+  /** For a linked design: the file's name, and the share of the task file's lines still in it. */
+  linkedFile?: string;
+  keptLines?: number;
 }
 
 export interface CheckResult {
@@ -51,6 +54,27 @@ export interface CheckResult {
   label: string;
   pass: boolean;
   detail: string;
+}
+
+/** Share of the original's non-empty lines (trimmed) that are still in the code, as a multiset. */
+export function keptLineShare(original: string, code: string): number {
+  const lines = (text: string) =>
+    text
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean);
+  const left = new Map<string, number>();
+  for (const l of lines(code)) left.set(l, (left.get(l) ?? 0) + 1);
+  const before = lines(original);
+  let kept = 0;
+  for (const l of before) {
+    const n = left.get(l) ?? 0;
+    if (n > 0) {
+      kept++;
+      left.set(l, n - 1);
+    }
+  }
+  return before.length ? kept / before.length : 1;
 }
 
 const inRange = (v: number, [lo, hi]: Range) => v >= lo - 1e-6 && v <= hi + 1e-6;
@@ -163,6 +187,23 @@ export function evaluate(task: Task, facts: DesignFacts | undefined, toolsByTurn
     const used = toolsByTurn[t.turn] ?? [];
     add(`tool_${n}`, t.label, used.includes(t.tool), used.join(", ") || "no tools in that turn");
   }
+
+  if (c.linked) {
+    add(
+      "linked",
+      `the design is ${c.linked.file}, edited where it is`,
+      facts?.linkedFile === c.linked.file,
+      facts?.linkedFile ?? "not a linked design",
+    );
+    const share = facts?.keptLines;
+    add(
+      "kept_lines",
+      `at least ${Math.round(c.linked.minKeptLines * 100)} % of the file's lines kept`,
+      share !== undefined && share >= c.linked.minKeptLines,
+      share !== undefined ? `${Math.round(share * 100)} %` : "not a linked design",
+    );
+  }
+
   return out;
 }
 
@@ -190,6 +231,11 @@ export async function collectFacts(
       probes: [],
       overlaps: [],
     };
+    if (task.checks.linked && design.paths.linked) {
+      facts.linkedFile = path.basename(design.paths.scad);
+      const original = task.files?.[task.checks.linked.file];
+      if (original !== undefined) facts.keptLines = keptLineShare(original, design.code);
+    }
     if (built.geometry) {
       const geo = describeGeometry(built.geometry, config.printers, design.code);
       facts.fitsAll = geo.data.fits_all as boolean;

@@ -141,8 +141,13 @@ describe("analyze_design", () => {
 
     // A full render into a temporary file; nothing is left in the design's folder.
     const call = (await env.calls()).at(-1)!;
-    expect(call.args.slice(2, 4)).toEqual(["--export-format", "3mf"]);
+    // A binary STL, which the server reads for the overhangs.
+    expect(call.args.slice(2, 4)).toEqual(["--export-format", "binstl"]);
     expect(call.args).toContain("--summary-file");
+    expect(r.text).toContain(
+      "Overhangs (faces more than 45° from vertical that point down and are not on the bed): none.",
+    );
+    expect(r.data).toMatchObject({ overhangs: { region_count: 0, total_area_mm2: 0 } });
     expect(await readdir(path.join(env.config.workspace, "part"))).not.toContain("exports");
   });
 
@@ -215,6 +220,54 @@ describe("analyze_design", () => {
     expect(r.text).toContain("OpenSCAD: OK (0 errors, 0 warnings).");
     expect(r.text).not.toContain("FAILED");
     expect(r.data).toMatchObject({ empty: true, ok: true, errors: [] });
+  });
+});
+
+describe("analyze_design with variants", () => {
+  it("analyzes several variants in one call, base params applying to all", async () => {
+    await mcp.call("update_design", {
+      name: "part",
+      code: 'part = "all"; // [all, box, lid]\nshow_overlap = false; // FAKE:size=40,20,8\n// FAKE:nopart=lid\n',
+      preview: false,
+    });
+    const r = await mcp.call("analyze_design", {
+      name: "part",
+      params: { show_overlap: true },
+      variants: [
+        { label: "box", params: { part: "box" } },
+        { label: "lid", params: { part: "lid" } },
+      ],
+    });
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain("2 variants, each a full render.");
+    expect(r.text).toContain('Variant "box" (show_overlap = true, part = "box";');
+    expect(r.text).toContain("- Size: 40 × 20 × 8 mm (X × Y × Z);");
+    expect(r.text).toContain('Variant "lid" (show_overlap = true, part = "lid";');
+    expect(r.text).toContain("- Empty: with these parameter overrides the model has no geometry.");
+    expect(r.text).not.toContain("Fit:");
+    expect(r.data).toMatchObject({
+      ok: true,
+      variants: [
+        { label: "box", size_mm: [40, 20, 8], params: { show_overlap: true, part: "box" } },
+        { label: "lid", empty: true },
+      ],
+    });
+    const renders = (await env.calls()).filter((c) => c.args.includes("binstl"));
+    expect(renders.map((c) => c.args.filter((a) => a.startsWith("part=")))).toEqual(
+      expect.arrayContaining([['part="box"'], ['part="lid"']]),
+    );
+  });
+
+  it("refuses more than four variants and a printer with variants", async () => {
+    const five = Array.from({ length: 5 }, (_, i) => ({ label: `v${i}`, params: { width: i + 1 } }));
+    expect((await mcp.call("analyze_design", { name: "part", variants: five })).isError).toBe(true);
+    const r = await mcp.call("analyze_design", {
+      name: "part",
+      printer: "a1",
+      variants: [{ label: "a", params: { width: 1 } }],
+    });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain("leave it out with `variants`");
   });
 });
 

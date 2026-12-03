@@ -15,7 +15,19 @@ Hardening after a security audit of the local server (no critical or high findin
 
 ## Unreleased
 
+### Added
+
+- `analyze_design` lists the overhangs: faces more than 45° from vertical that point down and are not on the bed, joined into regions with area, height, X/Y extent and narrowest width, largest first. When the `PRINT ORIENTATION` line says no supports and there are overhangs, the result says so. The server reads the rendered mesh for this (a binary STL now, instead of a 3MF).
+- `analyze_design` with `variants` checks up to four variants in one call (each a full render, two at a time), with size, closedness, bed contact, "Empty" and "Touching only" per variant: the poses of an overlap check no longer take one call each. In the benchmark, back-to-back `analyze_design` calls dropped from 22 to 10 over the five tasks compared, and the hinge task from 9.7 to 5.3 analyses per run.
+
+### Guidelines
+
+- The overhang rule points to the overhang list of `analyze_design`; the fit-check pattern runs its three poses in one call with `variants`.
+
 ### Development
+
+- Benchmark: a seventh task, `edit-file`, changes a wall hook the user already has in a folder outside the workspace. It checks that the file was linked and edited in place and still has at least 70 % of its lines. Tasks can bring such files (`files`, `{dir}` in the prompts).
+- Benchmark: the planetary task is version 2: the follow-up says the carrier is stacked above the planets. In version 1 two of three runs laid it beside the gears.
 
 - Benchmark: a task can give the judge more images than the six views of the print layout, rendered with parameter overrides and optionally cut open, each with a caption (`judgeViews`). The pi4-case task is version 2: its prompt names a `show` parameter ("print", "assembled"), and the judge also sees the case assembled from the iso and right sides and cut open across the long walls. In version 1 it saw only the print layout, where slots that the lid closes look like thin pillars and a snap fit is a line; all three 1.2.0 cases snapped correctly by measurement and scored 3 of 5.
 - Parameter checks in benchmark tasks also compare string values.

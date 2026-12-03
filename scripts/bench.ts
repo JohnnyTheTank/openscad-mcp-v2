@@ -24,7 +24,7 @@ import { runClaudeCli } from "../bench/claude-cli.js";
 import { checkScore, collectFacts, evaluate } from "../bench/grade.js";
 import { judgeDesign, judgeDesignCli } from "../bench/judge.js";
 import { type BenchFile, combinedScore, markdown, type RunResult } from "../bench/report.js";
-import { TASKS, type Task } from "../bench/tasks.js";
+import { TASKS, type Task, withFilesDir } from "../bench/tasks.js";
 import { loadConfig } from "../src/config.js";
 import { getInfo } from "../src/openscad/info.js";
 import { locateOpenScad } from "../src/openscad/locate.js";
@@ -138,11 +138,20 @@ async function benchmark() {
 
   async function worker() {
     while (next < jobs.length) {
-      const { task, run } = jobs[next++]!;
-      const tag = `[${task.id} #${run}]`;
+      const job = jobs[next++]!;
+      const { run } = job;
+      const tag = `[${job.task.id} #${run}]`;
       const ws = await mkdtemp(path.join(os.tmpdir(), "openscad-bench-ws-"));
+      // The user's own files live outside the workspace, as they would.
+      const filesDir = job.task.files
+        ? await mkdtemp(path.join(os.tmpdir(), "openscad-bench-files-"))
+        : undefined;
       try {
         const config = benchConfig(ws);
+        for (const [name, content] of Object.entries(job.task.files ?? {})) {
+          await writeFile(path.join(filesDir!, name), content);
+        }
+        const task = filesDir ? withFilesDir(job.task, filesDir) : job.task;
         console.error(`${tag} start`);
         const runOpts = { ...opts, log: (l: string) => console.error(`${tag} ${l}`) };
         const agent = anthropic
@@ -190,6 +199,7 @@ async function benchmark() {
         );
       } finally {
         await rm(ws, { recursive: true, force: true });
+        if (filesDir) await rm(filesDir, { recursive: true, force: true });
       }
     }
   }

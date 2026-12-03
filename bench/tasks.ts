@@ -71,6 +71,11 @@ export interface Checks {
   params?: ParamCheck[];
   overlaps?: OverlapCheck[];
   tools?: ToolExpectation[];
+  /**
+   * The final design is linked to this file of the task's `files` (edited where it is, not copied
+   * into the workspace) and still contains at least this share of the file's original lines.
+   */
+  linked?: { file: string; minKeptLines: number };
 }
 
 export interface Task {
@@ -84,7 +89,47 @@ export interface Task {
   rubric: string[];
   /** More images for the judge, after the six views of the print layout. */
   judgeViews?: JudgeView[];
+  /**
+   * Files the user already has, written into a folder outside the workspace before the run.
+   * `{dir}` in the prompt and the follow-ups stands for that folder.
+   */
+  files?: Record<string, string>;
 }
+
+/** The task as the agent sees it: `{dir}` replaced by the folder that holds the task's files. */
+export function withFilesDir(task: Task, dir: string): Task {
+  const fill = (text: string) => text.replaceAll("{dir}", dir);
+  return { ...task, prompt: fill(task.prompt), followups: task.followups.map(fill) };
+}
+
+/** A user's own file, in the user's own style: trailing range comments, modules, no descriptions. */
+const WALL_HOOK = `// wall hook v3
+// units: mm
+
+plate_w = 30; // [20:60]
+plate_h = 60; // [40:100]
+plate_t = 4; // [3:8]
+hook_depth = 25; // [15:50]
+hook_t = 6; // [4:10]
+tip_h = 12; // [5:20]
+
+// PRINT ORIENTATION: standing on its bottom edge, as modelled; no supports
+
+module plate() {
+  translate([-plate_w / 2, 0, 0]) cube([plate_w, plate_t, plate_h]);
+}
+
+module arm() {
+  // the arm sticks out to the front (-Y), the tip points up
+  translate([-plate_w / 2, -hook_depth, 0]) cube([plate_w, hook_depth, hook_t]);
+  translate([-plate_w / 2, -hook_depth, 0]) cube([plate_w, hook_t, tip_h]);
+}
+
+union() {
+  plate();
+  arm();
+}
+`;
 
 export const TASKS: Task[] = [
   {
@@ -125,13 +170,15 @@ export const TASKS: Task[] = [
   },
   {
     id: "planetary",
-    version: 1,
+    // v2: the carrier follow-up says where the carrier goes. In v1 two of three runs laid it on the
+    // bed beside the gears, which the size check and the judge counted against them.
+    version: 2,
     title: "Print-in-place planetary gear set",
     prompt:
       "Design a planetary gear set that prints assembled in one piece: a sun gear, three planets and a ring gear with 0.3 mm clearance between the teeth. The ring has an outer diameter of 60 mm and is 10 mm tall; everything is centred on the origin and lies flat on the bed. The sun has a 5 mm hex hole for a shaft.",
     followups: [
       "Change the tooth counts to sun 15, planets 15, ring 45. The ring stays 60 mm outside.",
-      "Add a carrier on top that connects the three planets with pins, so it turns as the output.",
+      "Add a carrier on top that connects the three planets with pins, so it turns as the output. It prints in place with the rest: stacked above the planets, not as a separate part beside them.",
     ],
     checks: {
       bbox: { x: [59.5, 61], y: [59.5, 61], z: [10, 20] },
@@ -256,6 +303,33 @@ export const TASKS: Task[] = [
       "A cable channel that reaches the phone's bottom edge",
       "Rounded edges, no sharp blocky corners",
       "Recesses on the bottom for feet",
+    ],
+  },
+  {
+    id: "edit-file",
+    version: 1,
+    title: "Change the user's own file in place",
+    prompt:
+      "I have a wall hook in OpenSCAD at {dir}/wall-hook.scad. Make the hook reach 10 mm further out and add two countersunk holes for 4 mm wood screws to the back plate, one above the other. Change my file, keep its structure.",
+    followups: ["Make the back plate 5 mm thick."],
+    files: { "wall-hook.scad": WALL_HOOK },
+    checks: {
+      bbox: { x: [29.5, 30.5], y: [39.5, 40.5], z: [59.5, 60.5] },
+      params: [
+        { name: "^hook_depth$", equals: 35, label: "hook_depth is 35 (10 mm further out)" },
+        { name: "^plate_t$", equals: 5, label: "plate_t is 5" },
+      ],
+      linked: { file: "wall-hook.scad", minKeptLines: 0.7 },
+      tools: [
+        { turn: 0, tool: "link_file", label: "the file linked, not copied" },
+        { turn: 1, tool: "set_parameters", label: "plate thickness through set_parameters" },
+      ],
+    },
+    rubric: [
+      "The hook reaches out to the front with an upturned tip",
+      "Two countersunk screw holes through the back plate, one above the other, the wide side at the front",
+      "The holes are clear of the arm, so a screwdriver reaches them",
+      "The file still looks like the user's: same modules and parameter names",
     ],
   },
 ];
