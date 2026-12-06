@@ -516,6 +516,39 @@ Printer servers can start a print without asking. This server's instructions tel
 - Images show the bounding box fitted to the frame; there is no free camera yet.
 - Of a linked file only the file itself is edited; files it includes stay as they are. Code typed in OpenSCAD but not saved is not visible to the server.
 
+## Benchmark
+
+How does this server compare with other ways to let an AI model printable parts? Version 1.3.0 was tested against four CAD MCP servers in three rounds:
+- 10 parts with full specifications
+- 10 mechanical assemblies such as gears, a vise and print-in-place bearings
+- 5 everyday requests with incomplete dimensions, checked against hidden fit values
+
+In every run, one fresh Claude agent used one server's tools only. Scripts measured the meshes, the Bambu Studio slicer checked printability for a Bambu Lab A1, and a blind judge rated uniform renders. Nothing was printed.
+
+| Server | Round 1 (of 1000) | Round 2 (of 1000, 2 runs) | Round 3 (of 500, 2 runs) |
+|---|---|---|---|
+| **openscad-mcp-v2 1.3.0** | **966.6** | **911.0** | **448.4** |
+| build123d (`cad_run` of bambu-printer-mcp) | 938.5 | 877.2 | 434.9 |
+| SolidCraft 0.55 | 917.1 | 841.5 | - |
+| Blender 5.3 (MCP add-on) | 898.0 | 862.0 | - |
+| forma-3d | 892.2 | 840.7 | - |
+
+Every server got the dimensions and fits nearly right. This server leads through:
+- the shortest agent time
+- the fewest failed calls
+- fully parametric code
+- the most consistent results: two runs differ by 0.3 and 0.1 points
+
+build123d gets slightly better marks from the judge for fillets and fine details, and needs about twice the time.
+
+Known weak spots, found by the benchmark:
+- checks of parts that only touch
+- exporting assemblies in their position of use
+- overhang reports on small chamfers
+- fit checks against the objects a part must hold
+
+The [benchmark folder](benchmark/) has the learnings, all scores, the method, the tasks and prompts, the scoring scripts and a guide to [run it again](benchmark/reproduce.md).
+
 ## Development
 
 From a checkout, point the client at `node /absolute/path/to/openscad-mcp-v2/dist/index.js` instead of `npx -y openscad-mcp-v2`:
@@ -538,7 +571,7 @@ npx tsx scripts/call.ts render_views '{"name":"x"}' --images /tmp/out
 
 Notes for coding agents are in [CLAUDE.md](CLAUDE.md).
 
-### Benchmark
+### Guidance benchmark
 
 The server's guidance (instructions, guidelines, tool descriptions) decides how good the models get, so changes to it are measured. `bench/tasks.ts` holds six complex parts (Raspberry Pi case, planetary gears, screw-top jar, print-in-place hinge, Gridfinity bin, phone stand), each a first request plus two follow-up requests, and one change to a file the user already has (`edit-file`: a wall hook written to a folder outside the workspace, which has to be linked and edited in place). Claude solves them through this server's tools, with a fresh workspace per run; the final design is graded with a full render: valid closed solid on z = 0, size, Customizer parameters, render time, point probes (solid or empty at a given position), parameter values, whether a follow-up used `set_parameters`, and for `edit-file` whether the file was linked and kept most of its lines. `--judge` adds a rating of six rendered views against a per-task rubric.
 

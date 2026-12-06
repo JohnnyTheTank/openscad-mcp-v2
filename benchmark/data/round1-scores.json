@@ -1,0 +1,149 @@
+{
+  "round": "round1",
+  "max_points": 1000,
+  "part_maxima": {
+    "dim": 300,
+    "print": 250,
+    "judge": 250,
+    "eff": 100,
+    "param": 100
+  },
+  "ranking": ["openscad", "build123d", "solidcraft", "blender", "forma"],
+  "servers": {
+    "openscad": {
+      "total": 966.6,
+      "parts": {
+        "dim": 300.0,
+        "print": 241.7,
+        "judge": 240.0,
+        "eff": 84.9,
+        "param": 100
+      },
+      "models": {
+        "01-calibration-cube": 98.57,
+        "02-cable-clip": 98.79,
+        "03-phone-stand": 92.12,
+        "04-stacking-box": 96.48,
+        "05-broom-holder": 93.61,
+        "06-screw-jar": 98.79,
+        "07-gear-train": 96.29,
+        "08-hinge": 94.79,
+        "09-twist-vase": 98.79,
+        "10-pcb-enclosure": 98.33
+      },
+      "agent": {
+        "duration_s": 825,
+        "tokens": 259341,
+        "tool_uses": 79
+      }
+    },
+    "build123d": {
+      "total": 938.5,
+      "parts": {
+        "dim": 300.0,
+        "print": 231.5,
+        "judge": 242.5,
+        "eff": 74.5,
+        "param": 90
+      },
+      "models": {
+        "01-calibration-cube": 92.4,
+        "02-cable-clip": 93.95,
+        "03-phone-stand": 92.77,
+        "04-stacking-box": 96.45,
+        "05-broom-holder": 93.05,
+        "06-screw-jar": 91.62,
+        "07-gear-train": 96.45,
+        "08-hinge": 91.98,
+        "09-twist-vase": 93.95,
+        "10-pcb-enclosure": 95.91
+      },
+      "agent": {
+        "duration_s": 1287,
+        "tokens": 319018,
+        "tool_uses": 78
+      }
+    },
+    "solidcraft": {
+      "total": 917.1,
+      "parts": {
+        "dim": 298.0,
+        "print": 219.6,
+        "judge": 222.5,
+        "eff": 77.1,
+        "param": 100
+      },
+      "models": {
+        "01-calibration-cube": 91.98,
+        "02-cable-clip": 95.66,
+        "03-phone-stand": 85.38,
+        "04-stacking-box": 92.75,
+        "05-broom-holder": 92.94,
+        "06-screw-jar": 90.71,
+        "07-gear-train": 90.65,
+        "08-hinge": 88.72,
+        "09-twist-vase": 95.66,
+        "10-pcb-enclosure": 92.69
+      },
+      "agent": {
+        "duration_s": 913,
+        "tokens": 313927,
+        "tool_uses": 110
+      }
+    },
+    "blender": {
+      "total": 898.0,
+      "parts": {
+        "dim": 300.0,
+        "print": 230.0,
+        "judge": 222.5,
+        "eff": 95.5,
+        "param": 50
+      },
+      "models": {
+        "01-calibration-cube": 90.7,
+        "02-cable-clip": 89.7,
+        "03-phone-stand": 91.02,
+        "04-stacking-box": 90.79,
+        "05-broom-holder": 84.53,
+        "06-screw-jar": 87.27,
+        "07-gear-train": 92.2,
+        "08-hinge": 85.31,
+        "09-twist-vase": 94.7,
+        "10-pcb-enclosure": 91.79
+      },
+      "agent": {
+        "duration_s": 789,
+        "tokens": 191032,
+        "tool_uses": 64
+      }
+    },
+    "forma": {
+      "total": 892.2,
+      "parts": {
+        "dim": 297.0,
+        "print": 237.7,
+        "judge": 195.0,
+        "eff": 92.5,
+        "param": 70
+      },
+      "models": {
+        "01-calibration-cube": 87.61,
+        "02-cable-clip": 92.0,
+        "03-phone-stand": 89.5,
+        "04-stacking-box": 93.09,
+        "05-broom-holder": 87.0,
+        "06-screw-jar": 81.56,
+        "07-gear-train": 94.5,
+        "08-hinge": 87.93,
+        "09-twist-vase": 86.0,
+        "10-pcb-enclosure": 93.0
+      },
+      "agent": {
+        "duration_s": 714,
+        "tokens": 189946,
+        "tool_uses": 116
+      }
+    }
+  }
+}

@@ -1,0 +1,237 @@
+{
+  "round": "round2",
+  "max_points": 1000,
+  "part_maxima": {
+    "dim": 250,
+    "func": 150,
+    "print": 200,
+    "judge": 200,
+    "eff": 100,
+    "param": 100
+  },
+  "ranking": ["openscad", "build123d", "blender", "solidcraft", "forma"],
+  "servers": {
+    "openscad": {
+      "total": 911.0,
+      "parts": {
+        "dim": 250.0,
+        "func": 150.0,
+        "print": 162.2,
+        "judge": 165.0,
+        "eff": 83.7,
+        "param": 100.0
+      },
+      "models": {
+        "11-gridfinity": 89.46,
+        "12-enclosure": 89.07,
+        "13-vise": 94.46,
+        "14-ball-joint": 95.68,
+        "15-geneva-drive": 90.9,
+        "16-planetary-gear": 77.35,
+        "17-worm-gear": 98.52,
+        "18-roller-bearing": 95.52,
+        "19-energy-chain": 89.47,
+        "20-radial-fan": 90.52
+      },
+      "runs": {
+        "openscad-r1": 910.8,
+        "openscad-r2": 911.1
+      },
+      "spread": 0.3
+    },
+    "build123d": {
+      "total": 877.2,
+      "parts": {
+        "dim": 250.0,
+        "func": 150.0,
+        "print": 160.1,
+        "judge": 160.0,
+        "eff": 67.2,
+        "param": 90.0
+      },
+      "models": {
+        "11-gridfinity": 87.72,
+        "12-enclosure": 82.56,
+        "13-vise": 90.9,
+        "14-ball-joint": 91.9,
+        "15-geneva-drive": 92.91,
+        "16-planetary-gear": 82.9,
+        "17-worm-gear": 80.31,
+        "18-roller-bearing": 86.94,
+        "19-energy-chain": 90.94,
+        "20-radial-fan": 90.12
+      },
+      "runs": {
+        "build123d-r1": 875.3,
+        "build123d-r2": 879.1
+      },
+      "spread": 3.8
+    },
+    "blender": {
+      "total": 862.0,
+      "parts": {
+        "dim": 246.4,
+        "func": 150.0,
+        "print": 160.4,
+        "judge": 165.0,
+        "eff": 80.3,
+        "param": 60.0
+      },
+      "models": {
+        "11-gridfinity": 83.15,
+        "12-enclosure": 81.78,
+        "13-vise": 87.05,
+        "14-ball-joint": 84.82,
+        "15-geneva-drive": 88.56,
+        "16-planetary-gear": 79.74,
+        "17-worm-gear": 84.23,
+        "18-roller-bearing": 90.47,
+        "19-energy-chain": 90.92,
+        "20-radial-fan": 91.29
+      },
+      "runs": {
+        "blender-r1": 857.0,
+        "blender-r2": 867.0
+      },
+      "spread": 10.0
+    },
+    "solidcraft": {
+      "total": 841.5,
+      "parts": {
+        "dim": 248.4,
+        "func": 149.2,
+        "print": 159.8,
+        "judge": 153.0,
+        "eff": 71.0,
+        "param": 60.0
+      },
+      "models": {
+        "11-gridfinity": 85.23,
+        "12-enclosure": 85.72,
+        "13-vise": 88.46,
+        "14-ball-joint": 90.45,
+        "15-geneva-drive": 86.38,
+        "16-planetary-gear": 72.41,
+        "17-worm-gear": 85.64,
+        "18-roller-bearing": 78.56,
+        "19-energy-chain": 86.02,
+        "20-radial-fan": 82.62
+      },
+      "runs": {
+        "solidcraft-r1": 828.6,
+        "solidcraft-r2": 854.3
+      },
+      "spread": 25.7
+    },
+    "forma": {
+      "total": 840.7,
+      "parts": {
+        "dim": 250.0,
+        "func": 150.0,
+        "print": 167.5,
+        "judge": 155.0,
+        "eff": 68.1,
+        "param": 50.0
+      },
+      "models": {
+        "11-gridfinity": 86.06,
+        "12-enclosure": 79.78,
+        "13-vise": 81.85,
+        "14-ball-joint": 91.67,
+        "15-geneva-drive": 82.42,
+        "16-planetary-gear": 74.33,
+        "17-worm-gear": 82.5,
+        "18-roller-bearing": 85.99,
+        "19-energy-chain": 87.84,
+        "20-radial-fan": 88.24
+      },
+      "runs": {
+        "forma-r1": 834.2,
+        "forma-r2": 847.2
+      },
+      "spread": 13.0
+    }
+  },
+  "runs": {
+    "blender-r1": {
+      "total": 857.0,
+      "agent": {
+        "duration_s": 2232,
+        "tokens": 441069,
+        "tool_uses": 124
+      }
+    },
+    "blender-r2": {
+      "total": 867.0,
+      "agent": {
+        "duration_s": 2605,
+        "tokens": 484505,
+        "tool_uses": 121
+      }
+    },
+    "build123d-r1": {
+      "total": 875.3,
+      "agent": {
+        "duration_s": 5014,
+        "tokens": 588033,
+        "tool_uses": 217
+      }
+    },
+    "build123d-r2": {
+      "total": 879.1,
+      "agent": {
+        "duration_s": 4162,
+        "tokens": 331064,
+        "tool_uses": 180
+      }
+    },
+    "forma-r1": {
+      "total": 834.2,
+      "agent": {
+        "duration_s": 2372,
+        "tokens": 479127,
+        "tool_uses": 220
+      }
+    },
+    "forma-r2": {
+      "total": 847.2,
+      "agent": {
+        "duration_s": 2131,
+        "tokens": 440610,
+        "tool_uses": 234
+      }
+    },
+    "openscad-r1": {
+      "total": 910.8,
+      "agent": {
+        "duration_s": 2276,
+        "tokens": 587251,
+        "tool_uses": 137
+      }
+    },
+    "openscad-r2": {
+      "total": 911.1,
+      "agent": {
+        "duration_s": 1928,
+        "tokens": 548325,
+        "tool_uses": 148
+      }
+    },
+    "solidcraft-r1": {
+      "total": 828.6,
+      "agent": {
+        "duration_s": 2330,
+        "tokens": 621425,
+        "tool_uses": 133
+      }
+    },
+    "solidcraft-r2": {
+      "total": 854.3,
+      "agent": {
+        "duration_s": 2224,
+        "tokens": 631028,
+        "tool_uses": 141
+      }
+    }
+  }
+}
