@@ -432,13 +432,14 @@ A single call can name another one: `printer: "x1c"` or `printer: "300x300x400"`
 | `update_design` | Targeted text edits or complete new code, as a new version; validates and returns an image (`views` like `create_design`) |
 | `get_design` | Current code (or an old version) with its parameters |
 | `validate_design` | Errors, warnings and echo output of the file as it is on disk |
-| `render_views` | Images from `iso`, `iso_back`, `front`, `back`, `left`, `right`, `top`, `bottom`; optional parameter overrides; `section` cuts the model open at a plane, cut faces in orange |
+| `render_views` | Images from `iso`, `iso_back`, `front`, `back`, `left`, `right`, `top`, `bottom`; optional parameter overrides; `section` cuts the model open at a plane, cut faces in orange; `assembly: true` shows every `asm_` part and `ref_` object of the `part` parameter together, each in its own colour, also cut open |
 | `open_in_openscad` | Shows the design in the OpenSCAD window, which then follows every change |
 | `list_versions`, `restore_version` | History, and going back (a restore is a new version) |
 | `set_parameters` | Lists the customizer parameters, or changes their values in the file |
 | `analyze_design` | Real size, bounding box, volume, closed-solid check on the mesh itself (holes, flipped faces, solids that touch along an edge only), bed contact, fit per printer, overhangs steeper than 45° (area, position, narrowest width, per body), without the stairs of stepped chamfers; with parameter overrides an overlap check answers "Empty", "Touching only" or the volume of the overlap; `variants` checks up to 4 poses in one call |
+| `check_assembly` | Renders every `asm_<name>` value of the `part` parameter (a part in its position of use) and every `ref_<name>` value (the user's object, such as a desk top or a jar) and checks each pair: overlap in mm³ and where, touching with the contact area, or apart with the nearest gap; `variants` checks up to 4 poses in one call |
 | `measure_design` | Distances in the rendered model: solid and empty stretches along lines parallel to X, Y or Z (wall thickness, the gap between two parts, hole widths), and whether points are in material; optional parameter overrides, e.g. an assembled pose |
-| `export_design` | 3MF (default) or binary STL into the design's `exports/` folder, with path, size and fit; `parts: true` writes one file per part (box and lid separately) from the design's `part` parameter |
+| `export_design` | 3MF (default) or binary STL into the design's `exports/` folder, with path, size and fit, named after the `part` value it draws; `parts: true` writes one file each for the print plate, every part and every `asm_` part (in its position of use) from the design's `part` parameter, `parts: ["lid"]` the values listed; `ref_` values are never exported |
 | `record_learning`, `list_learnings`, `forget_learning` | Lessons for later designs: your corrections and preferences, techniques that failed or worked |
 
 Resources: `openscad://guidelines/3d-printing`, `openscad://guidelines/openscad-reference`, `openscad://guidelines/libraries`, `openscad://guidelines/learnings`, `openscad://design/{name}`. Prompts: `new_design`, `refine_design`.

@@ -24,7 +24,8 @@ import {
   selectPrinters,
   sheetSummary,
 } from "./geometry.js";
-import { duration, paramsArg, READ, result, safe, type ToolEnv } from "./util.js";
+import { isAsm, isRef } from "./parts.js";
+import { duration, inBatches, paramsArg, READ, result, safe, type ToolEnv } from "./util.js";
 
 export const printerArg = z
   .string()
@@ -39,6 +40,10 @@ export const printerArg = z
  * read; otherwise each body is judged by its volume (`SHEET_MM` in src/mesh/topology.ts).
  */
 const FLAT_MM = 0.01;
+
+/** `part` draws a part in its position of use or the user's object: not meant to sit on the bed. */
+const inPlace = (params: Params | undefined) =>
+  typeof params?.part === "string" && (isAsm(params.part) || isRef(params.part));
 
 /** At most this many variants per call: each is a full render. */
 export const MAX_VARIANTS = 4;
@@ -182,20 +187,6 @@ function overhangData(report: OverhangReport): Record<string, unknown> {
   };
 }
 
-/** Runs `fn` over `items` with at most `limit` running at once; results keep the input order. */
-async function inBatches<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
-  const out: R[] = new Array(items.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length) {
-      const i = next++;
-      out[i] = await fn(items[i]!);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return out;
-}
-
 export function registerAnalyzeTools(env: ToolEnv) {
   const { server, config } = env;
 
@@ -213,7 +204,7 @@ export function registerAnalyzeTools(env: ToolEnv) {
     {
       title: "Analyze a design",
       description:
-        "OpenSCAD: renders the final geometry of a design and reports its size and bounding box in mm, volume in mm³, facet count, the checks on the rendered mesh (closed solid; holes, faces turned inside out, edges shared by 4 or more faces where solids touch along an edge only; separate bodies), whether the part sits on z = 0, whether it fits the build volume of each configured printer (also turned 90° around Z), and its overhangs: regions of faces more than 45° from vertical that point down and are not on the bed, with area, position, narrowest width and body; ledges narrower than 0.2 mm or within 0.3 mm of the bed (stairs of a stepped chamfer) are counted apart. Writes no file. `params` analyzes a variant without changing the design; a variant without geometry (for example an intersection of two parts that do not touch) is reported as empty, not as an error; one whose bodies have no volume (parts that only touch, at any height or angle) as touching, with the contact area; bodies with volume as overlap, with their volume. `variants` analyzes up to 4 variants in one call (each a full render, `params` applies to all of them), with size, mesh checks, volume, bed contact, empty and touching per variant, without printer fit and overhangs.",
+        "OpenSCAD: renders the final geometry of a design and reports its size and bounding box in mm, volume in mm³, facet count, the checks on the rendered mesh (closed solid; holes, faces turned inside out, edges shared by 4 or more faces where solids touch along an edge only; separate bodies), whether the part sits on z = 0 (not checked when `part` is an asm_ or ref_ value, drawn in its position of use), whether it fits the build volume of each configured printer (also turned 90° around Z), and its overhangs: regions of faces more than 45° from vertical that point down and are not on the bed, with area, position, narrowest width and body; ledges narrower than 0.2 mm or within 0.3 mm of the bed (stairs of a stepped chamfer) are counted apart. Writes no file. `params` analyzes a variant without changing the design; a variant without geometry (for example an intersection of two parts that do not touch) is reported as empty, not as an error; one whose bodies have no volume (parts that only touch, at any height or angle) as touching, with the contact area; bodies with volume as overlap, with their volume. `variants` analyzes up to 4 variants in one call (each a full render, `params` applies to all of them), with size, mesh checks, volume, bed contact, empty and touching per variant, without printer fit and overhangs.",
       inputSchema: z.object({
         name: designName,
         printer: printerArg,
@@ -300,7 +291,7 @@ export function registerAnalyzeTools(env: ToolEnv) {
         // With overrides the result may be an overlap check: faces without volume are contacts.
         const contact = overrides.length ? contactOf(built.geometry) : undefined;
         const geo = describeGeometry(built.geometry, printers, design.code, {
-          skipBed: contact?.touchingOnly,
+          skipBed: contact?.touchingOnly || inPlace(params),
           sheetsAreContacts: overrides.length > 0,
         });
         // A face has no overhangs worth listing, and a huge mesh was not read into memory.
@@ -371,7 +362,10 @@ function variantResult(
       Object.assign(entry, validationData(built.report));
     } else {
       const contact = contactOf(built.geometry);
-      const brief = briefGeometry(built.geometry, { touching: contact.touchingOnly });
+      const brief = briefGeometry(built.geometry, {
+        touching: contact.touchingOnly,
+        skipBed: inPlace(params),
+      });
       lines.push(...contact.lines.map((l) => `- ${l}`), `- ${brief.line}`, formatValidation(built.report));
       Object.assign(entry, brief.data, contact.data, validationData(built.report));
     }

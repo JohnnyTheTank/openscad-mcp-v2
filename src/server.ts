@@ -8,6 +8,7 @@ import { INSTALL_HINT, locateOpenScad, type OpenScadLocation } from "./openscad/
 import { registerPrompts } from "./prompts.js";
 import { registerResources } from "./resources.js";
 import { registerAnalyzeTools } from "./tools/analyze.js";
+import { registerAssemblyTools } from "./tools/assembly.js";
 import { registerDesignTools } from "./tools/designs.js";
 import { registerExportTools } from "./tools/export.js";
 import { registerFileTools } from "./tools/files.js";
@@ -27,7 +28,7 @@ export const INSTRUCTIONS = `OpenSCAD MCP: you write parametric OpenSCAD code fo
 Workflow
 1. Before the first design of a conversation, call get_guidelines (design rules, code structure, installed libraries).
 2. create_design with complete code. The result carries OpenSCAD's errors and warnings and, when the code is valid, an image of the rendered model.
-3. Look at the image; \`views\` on a save or render_views shows other sides, and render_views with \`section\` cuts the model open, and measure_design gives wall thicknesses, gaps and hole sizes in mm. Fix errors and visual problems with update_design, preferring \`edits\` so working code stays untouched.
+3. Look at the image; \`views\` on a save or render_views shows other sides, and render_views with \`section\` cuts the model open, and measure_design gives wall thicknesses, gaps and hole sizes in mm. For parts that fit or move together, or fit onto the user's object, check_assembly finds overlaps, contacts and gaps between them (guidelines: asm_ and ref_ values of \`part\`). Fix errors and visual problems with update_design, preferring \`edits\` so working code stays untouched.
 4. open_in_openscad shows the model in the user's OpenSCAD window, which then follows every change.
 5. Repeat until the part matches the request, then tell the user what you built and which assumptions you made. Every save is a version (list_versions, restore_version), so nothing is lost.
 6. Size changes that are parameters go through set_parameters. analyze_design gives the real size, the fit on the user's printers and the overhangs.
@@ -101,6 +102,7 @@ export function createServer({ config, guiSystem }: ServerDeps): McpServer {
   registerVersionTools(env);
   registerAnalyzeTools(env);
   registerMeasureTools(env);
+  registerAssemblyTools(env);
   registerExportTools(env);
   registerLearningTools(env);
   registerResources(env);

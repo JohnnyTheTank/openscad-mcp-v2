@@ -107,9 +107,35 @@ function run() {
     say("Current top level object is empty.");
     process.exit(1);
   }
-  const size = /\/\/ FAKE:size=([\d.]+),([\d.]+),([\d.]+)/.exec(code)?.slice(1).map(Number) ?? [10, 20, 30];
-  const minZ = Number(/\/\/ FAKE:minz=(-?[\d.]+)/.exec(code)?.[1] ?? 0);
-  const tris = meshFor([0, 0, minZ], [size[0], size[1], minZ + size[2]]);
+  let size = /\/\/ FAKE:size=([\d.]+),([\d.]+),([\d.]+)/.exec(code)?.slice(1).map(Number) ?? [10, 20, 30];
+  let minZ = Number(/\/\/ FAKE:minz=(-?[\d.]+)/.exec(code)?.[1] ?? 0);
+  let lo = [0, 0, minZ];
+  let tris;
+  // A part value placed as a box: `// FAKE:box:asm_lid=x0,y0,z0,x1,y1,z1`.
+  const part = defines.part ? JSON.parse(defines.part) : undefined;
+  const placed = part && new RegExp(`// FAKE:box:${part}=([-\\d.,]+)`).exec(code)?.[1].split(",").map(Number);
+  // The intersection of two imported box meshes, as check_assembly writes it.
+  const imports = [...code.matchAll(/import\("([^"]+)"/g)].map((m) => readBoxStl(m[1]));
+  let box6 = placed;
+  if (/^intersection\(\)/.test(code) && imports.length === 2) {
+    const [a, b] = imports;
+    const min = [0, 1, 2].map((i) => Math.max(a.min[i], b.min[i]));
+    const max = [0, 1, 2].map((i) => Math.min(a.max[i], b.max[i]));
+    // Like Manifold with faces that only partly cover each other: contact leaves nothing.
+    if (min.some((v, i) => v >= max[i])) {
+      say("Current top level object is empty.");
+      process.exit(1);
+    }
+    box6 = [...min, ...max];
+  }
+  if (box6) {
+    lo = box6.slice(0, 3);
+    size = [0, 1, 2].map((i) => box6[i + 3] - box6[i]);
+    minZ = lo[2];
+    tris = box(lo, box6.slice(3));
+  } else {
+    tris = meshFor([0, 0, minZ], [size[0], size[1], minZ + size[2]]);
+  }
   for (const out of outputs) {
     if (out.endsWith(".png")) {
       writeFileSync(out, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]));
@@ -128,7 +154,7 @@ function run() {
       summaryFile,
       JSON.stringify({
         geometry: {
-          bounding_box: { min: [0, 0, minZ], max: [size[0], size[1], minZ + size[2]], size },
+          bounding_box: { min: lo, max: [lo[0] + size[0], lo[1] + size[1], minZ + size[2]], size },
           dimensions: 3,
           facets: 12,
           // Like the real thing: a single object without boolean operations comes back unchecked,
@@ -141,6 +167,24 @@ function run() {
   }
   say("   Top level object is a 3D object (manifold):");
   process.exit(0);
+}
+
+/** The bounding box of a binary STL (the boxes this fake writes). */
+function readBoxStl(file) {
+  const buf = readFileSync(file);
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  const count = buf.readUInt32LE(80);
+  for (let t = 0; t < count; t++) {
+    for (let v = 0; v < 3; v++) {
+      for (let a = 0; a < 3; a++) {
+        const x = buf.readFloatLE(84 + t * 50 + 12 + v * 12 + a * 4);
+        if (x < min[a]) min[a] = x;
+        if (x > max[a]) max[a] = x;
+      }
+    }
+  }
+  return { min, max };
 }
 
 function box(min, max) {
