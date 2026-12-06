@@ -462,7 +462,7 @@ A single call can name another one: `printer: "x1c"` or `printer: "300x300x400"`
 | `export_design` | 3MF (default) or binary STL into the design's `exports/` folder, with path, size and fit, named after the `part` value it draws; `parts: true` writes one file each for the print plate, every part and every `asm_` part (in its position of use) from the design's `part` parameter, `parts: ["lid"]` the values listed; `ref_` values are never exported |
 | `record_learning`, `list_learnings`, `forget_learning` | Lessons for later designs: your corrections and preferences, techniques that failed or worked |
 
-Resources: `openscad://guidelines/3d-printing`, `openscad://guidelines/openscad-reference`, `openscad://guidelines/libraries`, `openscad://guidelines/learnings`, `openscad://design/{name}`, and the viewer page `ui://openscad-mcp-v2/viewer.html` (MCP Apps; it calls the app-only tool `viewer_mesh`, which clients without MCP Apps do not list). Prompts: `new_design`, `refine_design`.
+Resources: `openscad://guidelines/3d-printing`, `openscad://guidelines/openscad-reference`, `openscad://guidelines/libraries`, `openscad://guidelines/learnings`, `openscad://design/{name}`, and the viewer page `ui://openscad-mcp-v2/viewer.html` (MCP Apps; it calls the app-only tool `viewer_mesh`, which hosts with MCP Apps keep away from the model). Prompts: `new_design`, `refine_design`.
 
 ### What counts as an error
 

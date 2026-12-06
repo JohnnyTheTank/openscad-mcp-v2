@@ -3,9 +3,11 @@
  * app-only tool viewer_mesh feeds it the rendered mesh, and parameter changes in it go through
  * set_parameters like any other change.
  *
- * Clients announce MCP Apps with the `io.modelcontextprotocol/ui` extension. Without it show_model
- * returns an image, and viewer_mesh stays out of tools/list: a client that cannot render the
- * viewer has no use for a tool that returns packed mesh data.
+ * Clients announce MCP Apps with the `io.modelcontextprotocol/ui` extension; without it show_model
+ * returns an image for the model. The host may still render the viewer: Claude Desktop's Code tab
+ * does, on a connection that does not announce the extension (checked 2026-12-06). So viewer_mesh
+ * is always callable; `visibility: ["app"]` keeps it away from the model in hosts with MCP Apps, and
+ * the viewer takes the design name from the tool input when the result carries no structuredContent.
  */
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
@@ -91,7 +93,6 @@ export function registerViewerTools(env: ToolEnv) {
         ? ["Parameters in the viewer:", ...parameters.map(formatParameter)]
         : ["The design has no parameters, so the viewer shows the model only."];
       if (clientHasApps()) {
-        if (!meshTool.enabled) meshTool.enable();
         return result(
           [
             `${head} is shown in the interactive 3D viewer. The user can turn it and change its parameters there; every change is saved as a new version (origin set-parameters), so list_versions or get_design shows what the user picked.`,
@@ -125,7 +126,7 @@ export function registerViewerTools(env: ToolEnv) {
     }),
   );
 
-  const meshTool = registerAppTool(
+  registerAppTool(
     server,
     "viewer_mesh",
     {
@@ -177,13 +178,10 @@ export function registerViewerTools(env: ToolEnv) {
       }
     }),
   );
-  meshTool.disable();
-  // tools/list follows the client's capabilities, which are known once it has initialized.
   const previous = server.server.oninitialized;
   server.server.oninitialized = () => {
     previous?.();
     const apps = clientHasApps();
-    if (apps) meshTool.enable();
     console.error(
       `[openscad-mcp-v2] client shows MCP Apps: ${apps ? "yes, show_model opens the 3D viewer" : "no, show_model returns an image"}`,
     );

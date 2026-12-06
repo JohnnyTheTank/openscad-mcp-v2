@@ -114,10 +114,12 @@ describe("show_model in a client with MCP Apps", () => {
 describe("show_model in a client without MCP Apps", () => {
   beforeEach(() => open(false));
 
-  it("hides the app-only mesh tool", async () => {
-    const names = (await mcp.client.listTools()).tools.map((t) => t.name);
-    expect(names).toContain("show_model");
-    expect(names).not.toContain("viewer_mesh");
+  it("still serves the viewer and its mesh: a host may render it without announcing MCP Apps", async () => {
+    const mesh = (await mcp.client.listTools()).tools.find((t) => t.name === "viewer_mesh");
+    expect(mesh?._meta).toMatchObject({ ui: { visibility: ["app"] } });
+    const r = await mcp.call("viewer_mesh", { name: "part" });
+    expect(r.isError).toBe(false);
+    expect(r.data).toMatchObject({ name: "part", version: 1 });
   });
 
   it("returns an image of the model instead, without structuredContent", async () => {
