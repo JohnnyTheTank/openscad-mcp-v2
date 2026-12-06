@@ -112,6 +112,3 @@ export async function locateOpenScad(
   }
   return undefined;
 }
-
-export const INSTALL_HINT =
-  "OpenSCAD was not found. Install it from https://openscad.org/downloads.html (macOS: `brew install --cask openscad@snapshot`), or set OPENSCAD_PATH to the executable in the MCP server configuration.";

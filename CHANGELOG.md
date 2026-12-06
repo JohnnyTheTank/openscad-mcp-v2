@@ -1,5 +1,18 @@
 # Changelog — openscad-mcp-v2
 
+## Unreleased
+
+### Added
+
+- `openscad-mcp-v2 --install-bosl2`: clones BOSL2 (`git clone --depth 1`, no shell) into the user library folder that OpenSCAD reports. It shows the folder and asks first; `--yes` installs without the question, and without a terminal and without `--yes` it writes nothing. An existing `BOSL2` folder is never written over. A CLI command only, not a tool: the library folder lies outside the server's workspace.
+
+### Changed
+
+- `check_setup` and `--check` name the install command or download page for the operating system when OpenSCAD is missing: `brew install --cask openscad@snapshot` on macOS, the snapshot installer or AppImage on Windows and Linux.
+- An OpenSCAD without the Manifold backend (2021.01 or an old build) is a problem in the setup report (exit code 1 for `--check`), with the same install hint; on macOS an old `OpenSCAD.app` that the snapshot would replace is named, with how to remove it.
+- A missing BOSL2 is mentioned as optional, with `--install-bosl2` and the `git clone` line for the library folder. It is not a problem.
+- CI: the smoke job against the real OpenSCAD is no longer allowed to fail (green in its last 24 runs), and it runs `--check` on Linux.
+
 ## 1.4.0 — 2026-12-06
 
 ### Fixed

@@ -3,6 +3,7 @@
  *
  *   openscad-mcp-v2            MCP server over stdio (this is what an MCP client starts)
  *   openscad-mcp-v2 --check    setup report, exit code 1 when something is missing (src/cli.ts)
+ *   openscad-mcp-v2 --install-bosl2 [--yes]   clone BOSL2 into OpenSCAD's library folder
  */
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { runCli } from "./cli.js";
