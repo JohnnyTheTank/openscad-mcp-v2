@@ -8,6 +8,7 @@ Works with Claude Desktop, Claude Code, ChatGPT (desktop app), OpenAI Codex, Cur
 [![npm downloads](https://img.shields.io/npm/dm/openscad-mcp-v2)](https://www.npmjs.com/package/openscad-mcp-v2)
 [![GitHub stars](https://img.shields.io/github/stars/JohnnyTheTank/openscad-mcp-v2?style=flat)](https://github.com/JohnnyTheTank/openscad-mcp-v2/stargazers)
 [![MCP Registry](https://img.shields.io/badge/MCP_Registry-openscad--mcp--v2-blue)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.JohnnyTheTank/openscad-mcp-v2)
+[![OpenSCAD MCP v2 MCP server](https://glama.ai/mcp/servers/JohnnyTheTank/openscad-mcp-v2/badges/score.svg)](https://glama.ai/mcp/servers/JohnnyTheTank/openscad-mcp-v2)
 [![Node](https://img.shields.io/node/v/openscad-mcp-v2)](https://nodejs.org)
 [![License: MIT](https://img.shields.io/npm/l/openscad-mcp-v2)](LICENSE)
 
