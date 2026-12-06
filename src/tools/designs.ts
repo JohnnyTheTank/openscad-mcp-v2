@@ -13,6 +13,8 @@ import {
   type Validation,
   validate,
 } from "../openscad/engine.js";
+import { getInfo } from "../openscad/info.js";
+import { imports, lintDesign } from "../openscad/lint.js";
 import { formatChanges } from "../workspace/changes.js";
 import {
   applyEdits,
@@ -109,14 +111,27 @@ export async function checkDesign(
     };
   }
   const signal = ctx.mcpReq.signal;
+  // The lint reads library files (BOSL2: about 40, 150 ms the first time): alongside validation.
+  // Library folders are needed only to follow includes.
+  const linting = (
+    imports(design.code).some((i) => i.kind === "include")
+      ? getInfo(bin, signal).catch(() => ({ libraryPaths: [] as string[] }))
+      : Promise.resolve({ libraryPaths: [] as string[] })
+  ).then(({ libraryPaths }) => lintDesign(design.code, scadDir(design.paths), libraryPaths));
   const validation = await validate(bin, design, env.config, { signal });
   const outside = outsideReads(design.code, scadDir(design.paths), design.paths.linked);
-  const lines = [formatValidation(validation), outsideReadsNote(outside)].filter(
-    (l): l is string => l !== undefined,
-  );
+  const lint = await linting;
+  const lines = [
+    formatValidation(validation),
+    lint.length
+      ? `Code checks (not reported by OpenSCAD):\n${lint.map((f) => `- line ${f.line}: ${f.message}`).join("\n")}`
+      : undefined,
+    outsideReadsNote(outside),
+  ].filter((l): l is string => l !== undefined);
   const data: Record<string, unknown> = {
     validated: true,
     ...validationData(validation),
+    ...(lint.length ? { code_checks: lint } : {}),
     ...(outside.length ? { outside_files: outside } : {}),
   };
   const images: Image[] = [];
@@ -143,7 +158,9 @@ export async function checkDesign(
         images.push({
           data: image.data,
           mimeType: "image/png",
-          ...(single ? {} : { caption: VIEW_CAPTIONS[image.view] }),
+          ...(single
+            ? {}
+            : { caption: [VIEW_CAPTIONS[image.view], image.shading].filter(Boolean).join(" ") }),
         });
       }
       lines.push(

@@ -491,6 +491,82 @@ else union() { touching_pair(); translate([40, 0, 0]) intersection() { cube(20);
     expect(r.text).toMatch(/Not counted: \d+ small ledges/);
   });
 
+  it("finds a function that replaces one of BOSL2", async () => {
+    const { libraries } = await getInfo(real!.bin);
+    if (!libraries.some((l) => l.name === "BOSL2")) return;
+    const code =
+      "include <BOSL2/std.scad>\n\n// Running total\nfunction cumsum(v) = [for (x = v) x];\ncuboid([20, 20, 10], rounding = 2);\n";
+    const r = await mcp.call("create_design", { name: "smoke shadow", code, preview: false });
+    expect(r.text).toContain(
+      "- line 4: function cumsum() is also defined in BOSL2/math.scad (included through BOSL2/std.scad).",
+    );
+  });
+
+  it("confirms the gear table of the BOSL2 notes", async () => {
+    const { libraries } = await getInfo(real!.bin);
+    if (!libraries.some((l) => l.name === "BOSL2")) return;
+    expect(NOTES.BOSL2).toContain("a spur gear has a tooth centred on +Y, a ring gear a tooth centred on +X");
+    const code = `include <BOSL2/std.scad>
+include <BOSL2/gears.scad>
+// Which gear to draw
+part = "spur13"; // [spur13, ring42, spin, rack, asm_a, asm_b]
+// Helix angle of the second gear (degrees)
+helix_b = -20;
+$fn = 32;
+module gear(teeth, helical = 0, spin = 0, t = 2)
+  spur_gear(mod = 1, teeth = teeth, thickness = t, helical = helical, gear_spin = spin, profile_shift = 0, backlash = 0.1, anchor = BOTTOM);
+if (part == "spur13") gear(13);
+else if (part == "ring42") ring_gear(mod = 1, teeth = 42, backing = 3, thickness = 2, profile_shift = 0, anchor = BOTTOM);
+else if (part == "spin") gear(20, spin = 5);
+else if (part == "rack") rack(mod = 1, teeth = 5, thickness = 2, profile_shift = 0, anchor = BOTTOM);
+else if (part == "asm_a") gear(20, helical = 20, t = 8);
+else if (part == "asm_b")
+  right(gear_dist(mod = 1, teeth1 = 20, teeth2 = 20, helical = 20, profile_shift1 = 0, profile_shift2 = 0))
+    gear(20, helical = helix_b, spin = 180 / 20, t = 8);
+`;
+    const created = await mcp.call("create_design", { name: "smoke gears", code, preview: false });
+    expect(created.text).toContain("OpenSCAD: OK (0 errors, 0 warnings).");
+    expect(created.text).not.toContain("Code checks");
+    const at = (deg: number, r: number) => [
+      r * Math.cos((deg * Math.PI) / 180),
+      r * Math.sin((deg * Math.PI) / 180),
+      1,
+    ];
+    const states = async (part: string, points: number[][]) =>
+      (
+        (
+          await mcp.call("measure_design", {
+            name: "smoke-gears",
+            params: { part },
+            points: points.map((p) => ({ at: p })),
+          })
+        ).data!.points as { state: string }[]
+      ).map((p) => p.state);
+    // 13 teeth, tip radius 7.5: a tooth on +Y, a gap on +X.
+    expect(await states("spur13", [at(90, 7.3), at(0, 7.3)])).toEqual(["solid", "empty"]);
+    // 42 teeth inside, tips at radius 20: a tooth on +X, a gap half a tooth (4.29°) away.
+    expect(await states("ring42", [at(0, 20.2), at(180 / 42, 20.2)])).toEqual(["solid", "empty"]);
+    // gear_spin = 5 turns the +Y tooth counterclockwise to 95°.
+    expect(await states("spin", [at(95, 10.8), at(85, 10.8)])).toEqual(["solid", "empty"]);
+    // The rack's teeth point up; one is centred on x = 0, the gap half a pitch (π / 2) away.
+    expect(
+      await states("rack", [
+        [0, 0, 4.3],
+        [Math.PI / 2, 0, 4.3],
+      ]),
+    ).toEqual(["solid", "empty"]);
+    // Helical gears on parallel axes: opposite signs mesh, the same sign collides.
+    const helix = await mcp.call("check_assembly", {
+      name: "smoke-gears",
+      variants: [
+        { label: "opposite", params: { helix_b: -20 } },
+        { label: "same", params: { helix_b: 20 } },
+      ],
+    });
+    expect(helix.text).toMatch(/Pose "opposite"[^\n]*\n[\s\S]*?Pairs \(1; no overlap\)/);
+    expect(helix.text).toMatch(/Pose "same"[^\n]*\n[\s\S]*?asm_a × asm_b: OVERLAP/);
+  });
+
   it("renders every BOSL2 snippet of the library notes as a valid solid", async () => {
     const { libraries } = await getInfo(real!.bin);
     if (!libraries.some((l) => l.name === "BOSL2")) return;
@@ -500,6 +576,7 @@ else union() { touching_pair(); translate([40, 0, 0]) intersection() { cube(20);
       const name = `smoke bosl2 ${i}`;
       const created = await mcp.call("create_design", { name, code: snippet, preview: false });
       expect(created.text, name).toContain("OpenSCAD: OK (0 errors, 0 warnings).");
+      expect(created.text, name).not.toContain("Code checks");
       const analysis = await mcp.call("analyze_design", { name: `smoke-bosl2-${i}` });
       expect(analysis.text, name).toContain("Mesh: closed solid");
       expect(analysis.data?.duration_ms, name).toBeLessThan(10_000);

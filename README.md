@@ -432,7 +432,7 @@ A single call can name another one: `printer: "x1c"` or `printer: "300x300x400"`
 | `update_design` | Targeted text edits or complete new code, as a new version; validates and returns an image (`views` like `create_design`) |
 | `get_design` | Current code (or an old version) with its parameters |
 | `validate_design` | Errors, warnings and echo output of the file as it is on disk |
-| `render_views` | Images from `iso`, `iso_back`, `front`, `back`, `left`, `right`, `top`, `bottom`; optional parameter overrides; `section` cuts the model open at a plane, cut faces in orange; `assembly: true` shows every `asm_` part and `ref_` object of the `part` parameter together, each in its own colour, also cut open |
+| `render_views` | Images from `iso`, `iso_back`, `front`, `back`, `left`, `right`, `top`, `bottom` (rendered top and bottom views shaded by height, so stacked parts show); optional parameter overrides; `section` cuts the model open at a plane, cut faces in orange; `assembly: true` shows every `asm_` part and `ref_` object of the `part` parameter together, each in its own colour, also cut open |
 | `open_in_openscad` | Shows the design in the OpenSCAD window, which then follows every change |
 | `list_versions`, `restore_version` | History, and going back (a restore is a new version) |
 | `set_parameters` | Lists the customizer parameters, or changes their values in the file |

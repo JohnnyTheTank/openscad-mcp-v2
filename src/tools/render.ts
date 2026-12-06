@@ -27,7 +27,7 @@ export function registerRenderTools(env: ToolEnv) {
     {
       title: "Render views",
       description:
-        'OpenSCAD: renders PNG images of a design from the chosen sides (iso, iso_back, front, back, left, right, top, bottom; default iso, front, top, right) and returns them with the console output. Mode "render" (the default when OpenSCAD has the Manifold backend) shows the exact geometry that would be exported. Mode "preview" is OpenSCAD\'s quick OpenCSG view with $preview = true; it can show holes or missing faces that are not in the model. `params` overrides parameters for this render only, without changing the file. `section` cuts the model open at a plane (always rendered geometry): it removes the part in front of (y < at), right of (x > at) or above (z > at) the plane, so the front, right or top view looks at the cut face; default views with a section: that view and iso. `assembly: true` renders every asm_ and ref_ value of the string parameter `part` of the design into its own mesh and shows them together in their own colours (ref_ values grey; the caption names the colours), also cut open with `section`, where the cut faces of each part get a lighter shade of its colour.',
+        'OpenSCAD: renders PNG images of a design from the chosen sides (iso, iso_back, front, back, left, right, top, bottom; default iso, front, top, right) and returns them with the console output. Mode "render" (the default when OpenSCAD has the Manifold backend) shows the exact geometry that would be exported; its top and bottom views are shaded by height (lighter is closer to the viewer), so parts standing on a plate show. Mode "preview" is OpenSCAD\'s quick OpenCSG view with $preview = true; it can show holes or missing faces that are not in the model. `params` overrides parameters for this render only, without changing the file. `section` cuts the model open at a plane (always rendered geometry): it removes the part in front of (y < at), right of (x > at) or above (z > at) the plane, so the front, right or top view looks at the cut face; default views with a section: that view and iso. `assembly: true` renders every asm_ and ref_ value of the string parameter `part` of the design into its own mesh and shows them together in their own colours (ref_ values grey; the caption names the colours), also cut open with `section`, where the cut faces of each part get a lighter shade of its colour.',
       inputSchema: z.object({
         name: designName,
         views: z
@@ -104,7 +104,9 @@ export function registerRenderTools(env: ToolEnv) {
       const images: Image[] = rendered.images.map((img) => ({
         data: img.data,
         mimeType: "image/png",
-        caption: legend ? `${VIEW_CAPTIONS[img.view]} Colours: ${legend}.` : VIEW_CAPTIONS[img.view],
+        caption: [VIEW_CAPTIONS[img.view], img.shading, legend ? `Colours: ${legend}.` : undefined]
+          .filter(Boolean)
+          .join(" "),
       }));
       const overrides = Object.keys(params ?? {});
       const lines = [
