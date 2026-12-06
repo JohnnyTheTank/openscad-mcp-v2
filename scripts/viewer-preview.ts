@@ -46,7 +46,9 @@ frame.addEventListener("load", async () => {
 frame.src = "/viewer.html";
 `;
 
-const HOST_PAGE = (script: string) => `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Viewer preview</title>
+const HOST_PAGE = (
+  script: string,
+) => `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Viewer preview</title>
 <style>
 body { margin: 24px auto; max-width: 760px; font: 13px system-ui; }
 body.dark { background: #1a1a18; color: #ddd; }
