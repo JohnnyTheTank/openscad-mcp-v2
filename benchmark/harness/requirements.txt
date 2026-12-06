@@ -1,0 +1,8 @@
+# Versions used for the published results (Python 3.14)
+manifold3d==3.5.5
+networkx==3.7
+numpy==2.5.5
+rtree==1.4.1
+scipy==1.18.1
+shapely==2.2.0
+trimesh==5.2.2
