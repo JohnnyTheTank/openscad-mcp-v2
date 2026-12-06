@@ -1,23 +1,29 @@
 /** analyze_design: the real size of the model, whether it fits the printer, and its overhangs. */
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import * as z from "zod/v4";
 import { UserError } from "../errors.js";
-import { findOverhangs, type OverhangReport } from "../mesh/overhang.js";
-import { parseBinaryStl } from "../mesh/stl.js";
+import { FIRST_LAYER_MM, findOverhangs, type OverhangReport, STEP_MM } from "../mesh/overhang.js";
 import type { Params } from "../openscad/args.js";
 import {
   type BuildOutcome,
   buildModel,
   type DesignRef,
   formatValidation,
+  type Geometry,
   type Validation,
 } from "../openscad/engine.js";
 import { readDesign } from "../workspace/designs.js";
 import { designName, externalNote, validationData } from "./designs.js";
-import { briefGeometry, describeGeometry, mm, printOrientation, selectPrinters } from "./geometry.js";
-import { MAX_STL_BYTES } from "./measure.js";
+import {
+  briefGeometry,
+  describeGeometry,
+  mm,
+  printOrientation,
+  selectPrinters,
+  sheetSummary,
+} from "./geometry.js";
 import { duration, paramsArg, READ, result, safe, type ToolEnv } from "./util.js";
 
 export const printerArg = z
@@ -28,7 +34,10 @@ export const printerArg = z
     'Printer to check against: a configured or built-in profile id (e.g. "a1mini") or a build volume "WIDTHxDEPTHxHEIGHT" in mm. Default: every configured profile.',
   );
 
-/** Below this thickness a result is a face where two parts touch, not an overlapping volume. */
+/**
+ * Below this extent a result is a face where two parts touch. Only used when the mesh could not be
+ * read; otherwise each body is judged by its volume (`SHEET_MM` in src/mesh/topology.ts).
+ */
 const FLAT_MM = 0.01;
 
 /** At most this many variants per call: each is a full render. */
@@ -38,7 +47,7 @@ const PARALLEL = 2;
 /** Overhang regions listed one by one; the rest are summed up. */
 const SHOWN_REGIONS = 8;
 
-/** The axis along which the geometry has no thickness, if any. */
+/** The axis along which the bounding box has no thickness, if any (fallback without a mesh). */
 export function flatAxis(size: [number, number, number]): "x" | "y" | "z" | undefined {
   const i = size.findIndex((s) => s < FLAT_MM);
   return i < 0 ? undefined : (["x", "y", "z"] as const)[i];
@@ -54,8 +63,69 @@ export function isEmptyModel(report: Validation): boolean {
 
 const EMPTY_TEXT =
   "Empty: with these parameter overrides the model has no geometry. If the overrides switch on an overlap check (an intersection of two parts), the parts do not overlap.";
-const touchingText = (axis: string) =>
-  `Touching only: the result is 0 mm thick in ${axis.toUpperCase()}, a face and not a volume. If the overrides switch on an overlap check, the parts touch there (for example a lid resting on a rim) but do not overlap.`;
+const TOUCH_NOTE =
+  "If the overrides switch on an overlap check, the parts touch there (for example a lid resting on a rim) but do not overlap.";
+
+export interface Contact {
+  /** Every body of the result is a face without volume. */
+  touchingOnly: boolean;
+  lines: string[];
+  data: Record<string, unknown>;
+}
+
+const place = (b: { min: number[]; max: number[] }) =>
+  ["X", "Y", "Z"]
+    .map((a, i) =>
+      Math.abs(b.max[i]! - b.min[i]!) < 0.01
+        ? `${a} ${mm(b.min[i]!)}`
+        : `${a} ${mm(b.min[i]!)} … ${mm(b.max[i]!)}`,
+    )
+    .join(", ");
+
+/**
+ * What a result with parameter overrides says about touching and overlapping, judged per body by
+ * its volume: a body thinner than a micrometre on average is a face where two parts meet. So two
+ * contact faces at different heights or a tilted one are still "touching", and a real overlap
+ * shows up with its volume even next to contact faces.
+ */
+export function contactOf(geometry: Geometry): Contact {
+  const check = geometry.check;
+  if (!check) {
+    const axis = flatAxis(geometry.size);
+    return axis
+      ? {
+          touchingOnly: true,
+          lines: [
+            `Touching only: the result is 0 mm thick in ${axis.toUpperCase()}, a face and not a volume. ${TOUCH_NOTE}`,
+          ],
+          data: { touching_only: true },
+        }
+      : { touchingOnly: false, lines: [], data: {} };
+  }
+  const sheets = sheetSummary(check);
+  const solids = check.bodies.filter((b) => !b.sheet);
+  const overlap = solids.reduce((s, b) => s + Math.abs(b.volume), 0);
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  if (solids.length === 0) {
+    return {
+      touchingOnly: true,
+      lines: [
+        `Touching only: the result has no volume, ${sheets.count} face${sheets.count === 1 ? "" : "s"} where parts meet (${mm(sheets.contactArea)} mm² of contact) at ${sheets.places.join("; ")}. ${TOUCH_NOTE}`,
+      ],
+      data: { touching_only: true, overlap_volume_mm3: 0, contact_area_mm2: r2(sheets.contactArea) },
+    };
+  }
+  const data: Record<string, unknown> = { overlap_volume_mm3: r2(overlap) };
+  if (sheets.count === 0) return { touchingOnly: false, lines: [], data };
+  const shown = solids.slice(0, 4);
+  return {
+    touchingOnly: false,
+    lines: [
+      `Volume and contact faces: ${solids.length} bod${solids.length === 1 ? "y" : "ies"} with volume, ${mm(overlap)} mm³ in total (${shown.map((b) => `${mm(Math.abs(b.volume))} mm³ at ${place(b)}`).join("; ")}${solids.length > shown.length ? "; …" : ""}), and ${sheets.count} face${sheets.count === 1 ? "" : "s"} without volume (${mm(sheets.contactArea)} mm² of contact). If the overrides switch on an overlap check, the parts overlap in the bodies with volume and only touch at the faces. The bounding box covers both.`,
+    ],
+    data: { ...data, touching_faces: sheets.count, contact_area_mm2: r2(sheets.contactArea) },
+  };
+}
 
 /** "no supports", "without supports", "supports: none", "support-free" */
 const NO_SUPPORTS =
@@ -64,14 +134,17 @@ const NO_SUPPORTS =
 /** The overhang regions in text form, largest first. */
 export function formatOverhangs(report: OverhangReport, orientation: string | undefined): string[] {
   const head = `Overhangs (faces more than ${report.limitDeg}° from vertical that point down and are not on the bed)`;
-  if (report.regions.length === 0) return [`${head}: none.`];
+  const steps = report.steps.count
+    ? `Not counted: ${report.steps.count} small ledge${report.steps.count === 1 ? "" : "s"} (${mm(report.steps.area)} mm², up to z = ${mm(report.steps.maxZ)}), narrower than ${STEP_MM} mm or within ${FIRST_LAYER_MM} mm of the bed, such as the stairs of a chamfer built from stacked offsets: the line below or the bed carries them.`
+    : undefined;
+  if (report.regions.length === 0) return [`${head}: none.`, ...(steps ? [steps] : [])];
   const lines = [
     `${head}: ${report.regions.length} region${report.regions.length === 1 ? "" : "s"}, ${mm(report.totalArea)} mm² in total. Largest first; "narrowest" is the smaller of the X and Y extent, the span of a bridge or the width of a ledge:`,
   ];
   for (const r of report.regions.slice(0, SHOWN_REGIONS)) {
     const z = r.max[2] - r.min[2] < 0.01 ? `z = ${mm(r.min[2])}` : `z ${mm(r.min[2])} … ${mm(r.max[2])}`;
     lines.push(
-      `- ${mm(r.area)} mm², ${r.flat ? "flat (a ceiling)" : `sloped, up to ${Math.round(r.maxAngle)}° from vertical`}, ${z}, X ${mm(r.min[0])} … ${mm(r.max[0])}, Y ${mm(r.min[1])} … ${mm(r.max[1])}, narrowest ${mm(r.narrowest)} mm`,
+      `- ${r.body !== undefined ? `body ${r.body + 1}: ` : ""}${mm(r.area)} mm², ${r.flat ? "flat (a ceiling)" : `sloped, up to ${Math.round(r.maxAngle)}° from vertical`}, ${z}, X ${mm(r.min[0])} … ${mm(r.max[0])}, Y ${mm(r.min[1])} … ${mm(r.max[1])}, narrowest ${mm(r.narrowest)} mm`,
     );
   }
   const rest = report.regions.slice(SHOWN_REGIONS);
@@ -80,6 +153,7 @@ export function formatOverhangs(report: OverhangReport, orientation: string | un
       `- … ${rest.length} more region${rest.length === 1 ? "" : "s"}, ${mm(rest.reduce((s, r) => s + r.area, 0))} mm² together`,
     );
   }
+  if (steps) lines.push(steps);
   lines.push(
     "Whether a region needs supports depends on what holds it: a flat region between two walls is a bridge (guidelines: under 50 mm), the top of a small horizontal hole usually prints, a ledge that sticks out does not. Chamfer an overhang to 45° or turn the part to avoid supports.",
   );
@@ -101,8 +175,10 @@ function overhangData(report: OverhangReport): Record<string, unknown> {
       narrowest_mm: r2(r.narrowest),
       max_angle_deg: Math.round(r.maxAngle),
       flat: r.flat,
+      ...(r.body !== undefined ? { body: r.body + 1 } : {}),
     })),
     region_count: report.regions.length,
+    ...(report.steps.count ? { steps: { count: report.steps.count, area_mm2: r2(report.steps.area) } } : {}),
   };
 }
 
@@ -137,7 +213,7 @@ export function registerAnalyzeTools(env: ToolEnv) {
     {
       title: "Analyze a design",
       description:
-        "OpenSCAD: renders the final geometry of a design and reports its size and bounding box in mm, facet count, whether the mesh is a closed solid, whether the part sits on z = 0, whether it fits the build volume of each configured printer (also turned 90° around Z), and its overhangs: regions of faces more than 45° from vertical that point down and are not on the bed, with area, position and narrowest width. Writes no file. `params` analyzes a variant without changing the design; a variant without geometry (for example an intersection of two parts that do not touch) is reported as empty, not as an error, and one without thickness (parts that only touch) as touching. `variants` analyzes up to 4 variants in one call (each a full render, `params` applies to all of them), with size, closedness, bed contact, empty and touching per variant, without printer fit and overhangs.",
+        "OpenSCAD: renders the final geometry of a design and reports its size and bounding box in mm, volume in mm³, facet count, the checks on the rendered mesh (closed solid; holes, faces turned inside out, edges shared by 4 or more faces where solids touch along an edge only; separate bodies), whether the part sits on z = 0, whether it fits the build volume of each configured printer (also turned 90° around Z), and its overhangs: regions of faces more than 45° from vertical that point down and are not on the bed, with area, position, narrowest width and body; ledges narrower than 0.2 mm or within 0.3 mm of the bed (stairs of a stepped chamfer) are counted apart. Writes no file. `params` analyzes a variant without changing the design; a variant without geometry (for example an intersection of two parts that do not touch) is reported as empty, not as an error; one whose bodies have no volume (parts that only touch, at any height or angle) as touching, with the contact area; bodies with volume as overlap, with their volume. `variants` analyzes up to 4 variants in one call (each a full render, `params` applies to all of them), with size, mesh checks, volume, bed contact, empty and touching per variant, without printer fit and overhangs.",
       inputSchema: z.object({
         name: designName,
         printer: printerArg,
@@ -221,13 +297,23 @@ export function registerAnalyzeTools(env: ToolEnv) {
             { name: design.paths.slug, version: design.meta.version, ...validationData(built.report) },
           );
         }
-        const geo = describeGeometry(built.geometry, printers, design.code);
-        const flat = overrides.length ? flatAxis(built.geometry.size) : undefined;
-        // A face has no overhangs worth listing, and a huge mesh is not read into memory.
+        // With overrides the result may be an overlap check: faces without volume are contacts.
+        const contact = overrides.length ? contactOf(built.geometry) : undefined;
+        const geo = describeGeometry(built.geometry, printers, design.code, {
+          skipBed: contact?.touchingOnly,
+          sheetsAreContacts: overrides.length > 0,
+        });
+        // A face has no overhangs worth listing, and a huge mesh was not read into memory.
         let overhangLines: string[] = [];
         let overhangs: Record<string, unknown> | undefined;
-        if (!flat && (built.bytes ?? 0) <= MAX_STL_BYTES) {
-          const report = findOverhangs(parseBinaryStl(await readFile(built.file)));
+        const check = built.geometry.check;
+        if (!contact?.touchingOnly && built.mesh && check) {
+          const solids = check.bodies.filter((b) => !b.sheet).length;
+          const report = findOverhangs(built.mesh, 45, {
+            ...(solids > 1 || check.bodies.length > solids ? { bodyOf: check.bodyOf } : {}),
+            skipBody: (i) => check.bodies[i]!.sheet,
+          });
+          if (solids < 2) for (const r of report.regions) delete r.body;
           overhangLines = formatOverhangs(report, printOrientation(design.code));
           overhangs = overhangData(report);
         }
@@ -236,7 +322,7 @@ export function registerAnalyzeTools(env: ToolEnv) {
             head,
             note,
             externalNote(design.external),
-            flat ? touchingText(flat) : undefined,
+            ...(contact?.lines ?? []),
             ...geo.lines,
             ...overhangLines,
             formatValidation(built.report),
@@ -248,7 +334,7 @@ export function registerAnalyzeTools(env: ToolEnv) {
             version: design.meta.version,
             ...geo.data,
             ...(overhangs ? { overhangs } : {}),
-            ...(flat ? { touching_only: true } : {}),
+            ...(contact?.data ?? {}),
             ...validationData(built.report),
           },
         );
@@ -284,14 +370,10 @@ function variantResult(
       lines.push(formatValidation(built.report), "- No geometry to analyze.");
       Object.assign(entry, validationData(built.report));
     } else {
-      const flat = flatAxis(built.geometry.size);
-      const brief = briefGeometry(built.geometry);
-      lines.push(
-        ...(flat ? [`- ${touchingText(flat)}`] : []),
-        `- ${brief.line}`,
-        formatValidation(built.report),
-      );
-      Object.assign(entry, brief.data, flat ? { touching_only: true } : {}, validationData(built.report));
+      const contact = contactOf(built.geometry);
+      const brief = briefGeometry(built.geometry, { touching: contact.touchingOnly });
+      lines.push(...contact.lines.map((l) => `- ${l}`), `- ${brief.line}`, formatValidation(built.report));
+      Object.assign(entry, brief.data, contact.data, validationData(built.report));
     }
     data.push(entry);
   }

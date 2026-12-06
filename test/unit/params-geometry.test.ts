@@ -132,7 +132,9 @@ describe("describeGeometry", () => {
     );
     const single = describeGeometry(geo([10, 10, 10], 0, false), printers, "");
     expect(single.warnings).toEqual([]);
-    expect(single.lines.join("\n")).toContain("Mesh: one object without boolean operations");
+    expect(single.lines.join("\n")).toContain(
+      "Mesh: closedness not checked (the mesh was too large to read)",
+    );
     expect(single.data.closed_solid).toBeNull();
     expect(describeGeometry(geo([0.5, 0.5, 0.2]), printers, "").warnings[0]).toContain("smaller than 2 mm");
     expect(describeGeometry(geo([10, 10, 10]), printers, "").lines.join("\n")).toContain(

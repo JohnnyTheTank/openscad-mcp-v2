@@ -1,4 +1,5 @@
 /** Turns a built model's measurements into what matters for printing: size, bed contact, fit. */
+import type { Body, MeshCheck } from "../mesh/topology.js";
 import type { Geometry } from "../openscad/engine.js";
 import { checkFit, type FitResult, type PrinterProfile, parsePrinter } from "../printers.js";
 
@@ -46,44 +47,155 @@ const sizeText = (g: Geometry) => `${mm(g.size[0])} × ${mm(g.size[1])} × ${mm(
 const boxText = (g: Geometry) =>
   `X ${mm(g.min[0])} … ${mm(g.max[0])}, Y ${mm(g.min[1])} … ${mm(g.max[1])}, Z ${mm(g.min[2])} … ${mm(g.max[2])}`;
 
-/** Size, bounding box, closedness and bed contact in one line: one variant of analyze_design. */
-export function briefGeometry(geometry: Geometry): { line: string; data: Record<string, unknown> } {
-  const bed = bedWarning(geometry.min[2]);
-  const closed = geometry.closed
-    ? "closed solid"
-    : "closedness not checked (one object without boolean operations)";
+const r2 = (n: number) => Math.round(n * 100) / 100;
+const vol = (n: number) => (Math.abs(n) >= 100 ? String(Math.round(n)) : mm(n));
+const placeText = (p: { min: number[]; max: number[] }) =>
+  ["X", "Y", "Z"]
+    .map((a, i) => {
+      const lo = p.min[i]!;
+      const hi = p.max[i]!;
+      return Math.abs(hi - lo) < 0.01 ? `${a} ${mm(lo)}` : `${a} ${mm(lo)} … ${mm(hi)}`;
+    })
+    .join(", ");
+
+/** What touches where: the sheets (faces without volume) of a mesh. */
+export function sheetSummary(check: MeshCheck): { count: number; contactArea: number; places: string[] } {
+  const sheets = check.bodies.filter((b) => b.sheet);
   return {
-    line: `Size: ${sizeText(geometry)}; bounding box ${boxText(geometry)}; ${closed}; ${bed ? `not on the bed. ${bed}` : "lowest point on z = 0."}`,
+    count: sheets.length,
+    // A sheet has both sides as faces: the contact is half its surface.
+    contactArea: sheets.reduce((s, b) => s + b.area / 2, 0),
+    places: sheets.slice(0, 4).map(placeText),
+  };
+}
+
+/**
+ * Problems of the mesh as warnings with what to do. Faces without volume (sheets) are a fault in a
+ * part, but the expected answer of an overlap check where parts touch: `sheetsAreContacts` leaves
+ * them to the caller.
+ */
+export function meshWarnings(check: MeshCheck, opts: { sheetsAreContacts?: boolean } = {}): string[] {
+  const out: string[] = [];
+  const sheets = sheetSummary(check);
+  if (sheets.count && !opts.sheetsAreContacts) {
+    out.push(
+      `${sheets.count} face${sheets.count === 1 ? "" : "s"} without thickness (two faces on top of each other, ${mm(sheets.contactArea)} mm²) at ${sheets.places.join("; ")}: a cut that ends exactly on a face leaves a skin, or a body is flat. Let cutting bodies reach 0.01–1 mm past the face, and give every body a thickness.`,
+    );
+  }
+  if (!check.closed) {
+    const what = [
+      check.openEdges
+        ? `${check.openEdges} edge${check.openEdges === 1 ? "" : "s"} belong to one face only (a hole in the surface)`
+        : "",
+      check.flippedEdges
+        ? `${check.flippedEdges} edge${check.flippedEdges === 1 ? "" : "s"} join two faces that run the same way (a face turned inside out)`
+        : "",
+    ]
+      .filter(Boolean)
+      .join("; ");
+    out.push(
+      `The mesh is NOT a closed solid: ${what}. Usually a polyhedron() with a missing or reversed face, or an imported broken file. Slicers may repair it or print it wrong: fix the faces.`,
+    );
+  } else if (check.volume < 0) {
+    out.push(
+      "The mesh is inside out (its faces point inwards, negative volume): reverse the face order of the polyhedron().",
+    );
+  }
+  const sheetBoxes = check.bodies.filter((b) => b.sheet);
+  const inSheet = (p: { min: number[]; max: number[] }) =>
+    sheetBoxes.some((b) =>
+      [0, 1, 2].every((i) => p.min[i]! >= b.min[i]! - 1e-3 && p.max[i]! <= b.max[i]! + 1e-3),
+    );
+  const places = check.nonManifoldPlaces.filter((p) => !inSheet(p));
+  if (places.length) {
+    const edges = places.reduce((s, p) => s + p.edges, 0);
+    out.push(
+      `${edges} edge${edges === 1 ? " is" : "s are"} shared by 4 or more faces, at ${places.map(placeText).join("; ")}: solids touch there only along an edge or at a corner. Slicers usually cope, but many mesh tools count it as a defect and the joint has no strength. Move the solids apart by 0.01 mm or more, or let them overlap so they fuse.`,
+    );
+  }
+  return out;
+}
+
+/** "closed solid, 1200 mm³" or "OPEN mesh" plus the number of bodies. */
+function meshText(g: Geometry): string {
+  const c = g.check;
+  if (!c) {
+    return g.closed ? "closed solid" : "closedness not checked (the mesh was too large to read)";
+  }
+  const solids = c.bodies.filter((b) => !b.sheet);
+  const bodies = solids.length > 1 ? `, ${solids.length} separate bodies` : "";
+  // An open surface encloses nothing: its "volume" would be a meaningless number.
+  return c.closed ? `closed solid, volume ${vol(c.volume)} mm³${bodies}` : `OPEN mesh${bodies}`;
+}
+
+function bodyData(b: Body) {
+  return { volume_mm3: r2(b.volume), min: b.min.map(r2), max: b.max.map(r2) };
+}
+
+/** Mesh facts for structuredContent. */
+export function meshData(g: Geometry): Record<string, unknown> {
+  const c = g.check;
+  if (!c) return { closed_solid: g.closed ?? null };
+  const solids = c.bodies.filter((b) => !b.sheet);
+  return {
+    closed_solid: c.closed,
+    ...(c.closed ? { volume_mm3: r2(c.volume) } : {}),
+    bodies: solids.length,
+    ...(solids.length > 1 && solids.length <= 8 ? { body_list: solids.map(bodyData) } : {}),
+    ...(c.openEdges ? { open_edges: c.openEdges } : {}),
+    ...(c.flippedEdges ? { flipped_edges: c.flippedEdges } : {}),
+    ...(c.nonManifoldEdges ? { non_manifold_edges: c.nonManifoldEdges } : {}),
+    ...(c.degenerate ? { degenerate_triangles: c.degenerate } : {}),
+  };
+}
+
+/** Size, bounding box, closedness and bed contact in one line: one variant of analyze_design. */
+export function briefGeometry(
+  geometry: Geometry,
+  opts: { touching?: boolean } = {},
+): { line: string; data: Record<string, unknown> } {
+  const bed = opts.touching ? undefined : bedWarning(geometry.min[2]);
+  const problems = geometry.check ? meshWarnings(geometry.check, { sheetsAreContacts: true }) : [];
+  return {
+    line: `Size: ${sizeText(geometry)}; bounding box ${boxText(geometry)}; ${opts.touching ? "faces without volume." : `${meshText(geometry)}; ${bed ? `not on the bed. ${bed}` : "lowest point on z = 0."}`}${problems.map((p) => ` ${p}`).join("")}`,
     data: {
       size_mm: geometry.size,
       bounding_box: { min: geometry.min, max: geometry.max },
-      closed_solid: geometry.closed ?? null,
-      on_bed: bed === undefined,
+      ...meshData(geometry),
+      ...(opts.touching ? {} : { on_bed: bed === undefined }),
     },
   };
+}
+
+/** Bodies listed one per line when there are several: overhang regions refer to them by number. */
+export function bodyLines(check: MeshCheck): string[] {
+  const solids = check.bodies.filter((b) => !b.sheet);
+  if (solids.length < 2) return [];
+  const shown = solids.slice(0, 8);
+  return [
+    `Bodies (separate solids, largest first): ${shown.map((b, i) => `${i + 1}) ${vol(b.volume)} mm³ at ${placeText(b)}`).join("; ")}${solids.length > shown.length ? `; … ${solids.length - shown.length} more` : ""}.`,
+  ];
 }
 
 export function describeGeometry(
   geometry: Geometry,
   printers: PrinterProfile[],
   code: string,
+  opts: { skipBed?: boolean; sheetsAreContacts?: boolean } = {},
 ): GeometryReport {
   const [x, y, z] = geometry.size;
   const warnings: string[] = [];
   const lines: string[] = [];
   lines.push(`Size: ${sizeText(geometry)}. Bounding box: ${boxText(geometry)}.`);
   const counts = `${geometry.facets !== undefined ? `, ${geometry.facets} facets` : ""}${geometry.vertices !== undefined ? `, ${geometry.vertices} vertices` : ""}`;
-  if (geometry.closed) {
-    lines.push(`Mesh: closed solid${counts}.`);
-  } else {
-    // A single object that never went through a boolean operation: OpenSCAD does not check it.
-    lines.push(
-      `Mesh: one object without boolean operations${counts}; OpenSCAD checks closedness only for the result of union, difference or intersection. Primitives and extrusions are closed; a polyhedron() with a missing or flipped face is not caught here.`,
-    );
+  lines.push(`Mesh: ${meshText(geometry)}${counts}.`);
+  if (geometry.check) {
+    lines.push(...bodyLines(geometry.check));
+    warnings.push(...meshWarnings(geometry.check, opts));
   }
-  const bed = bedWarning(geometry.min[2]);
+  const bed = opts.skipBed ? undefined : bedWarning(geometry.min[2]);
   if (bed) warnings.push(bed);
-  else lines.push("Bed contact: the lowest point is on z = 0.");
+  else if (!opts.skipBed) lines.push("Bed contact: the lowest point is on z = 0.");
   if (Math.max(x, y, z) < 2) {
     warnings.push("The whole part is smaller than 2 mm. Check the units: dimensions are millimetres.");
   }
@@ -113,8 +225,7 @@ export function describeGeometry(
       bounding_box: { min: geometry.min, max: geometry.max },
       facets: geometry.facets,
       vertices: geometry.vertices,
-      // null: not checked (a single object without boolean operations).
-      closed_solid: geometry.closed ?? null,
+      ...meshData(geometry),
       fits,
       fits_all: fits.every((f) => f.fits),
       print_orientation: orientation,

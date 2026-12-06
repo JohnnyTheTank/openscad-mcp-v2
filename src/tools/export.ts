@@ -52,7 +52,7 @@ export function registerExportTools(env: ToolEnv) {
     {
       title: "Export a design",
       description:
-        "OpenSCAD: renders the final geometry of a design and writes it to the design's exports folder as 3MF (default) or binary STL. Returns the absolute file path, the size and bounding box in mm, the fit per configured printer, the mesh and bed-contact checks and the print orientation stated in the code. The file name carries the version, so earlier exports stay. `params` exports a variant without changing the design. `parts: true` writes one file per part instead: one for every value of the design's string parameter `part` except all, print, layout, assembled and assembly, each rendered with only that value set, with its own size, fit and checks. This server does not slice or print.",
+        "OpenSCAD: renders the final geometry of a design and writes it to the design's exports folder as 3MF (default) or binary STL. Returns the absolute file path, the size and bounding box in mm, the volume, the fit per configured printer, the checks on the written mesh (closed solid, holes, inside-out faces, edges shared by 4 or more faces), bed contact and the print orientation stated in the code. The file name carries the version, so earlier exports stay. `params` exports a variant without changing the design. `parts: true` writes one file per part instead: one for every value of the design's string parameter `part` except all, print, layout, assembled and assembly, each rendered with only that value set, with its own size, fit and checks. This server does not slice or print.",
       inputSchema: z.object({
         name: designName,
         format: z.enum(["3mf", "stl"]).optional().describe('Default "3mf".'),

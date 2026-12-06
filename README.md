@@ -436,7 +436,7 @@ A single call can name another one: `printer: "x1c"` or `printer: "300x300x400"`
 | `open_in_openscad` | Shows the design in the OpenSCAD window, which then follows every change |
 | `list_versions`, `restore_version` | History, and going back (a restore is a new version) |
 | `set_parameters` | Lists the customizer parameters, or changes their values in the file |
-| `analyze_design` | Real size, bounding box, closed-solid check, bed contact, fit per printer, overhangs steeper than 45° (area, position, narrowest width); with parameter overrides an overlap check answers "Empty", "Touching only" or the size of the overlap; `variants` checks up to 4 poses in one call |
+| `analyze_design` | Real size, bounding box, volume, closed-solid check on the mesh itself (holes, flipped faces, solids that touch along an edge only), bed contact, fit per printer, overhangs steeper than 45° (area, position, narrowest width, per body), without the stairs of stepped chamfers; with parameter overrides an overlap check answers "Empty", "Touching only" or the volume of the overlap; `variants` checks up to 4 poses in one call |
 | `measure_design` | Distances in the rendered model: solid and empty stretches along lines parallel to X, Y or Z (wall thickness, the gap between two parts, hole widths), and whether points are in material; optional parameter overrides, e.g. an assembled pose |
 | `export_design` | 3MF (default) or binary STL into the design's `exports/` folder, with path, size and fit; `parts: true` writes one file per part (box and lid separately) from the design's `part` parameter |
 | `record_learning`, `list_learnings`, `forget_learning` | Lessons for later designs: your corrections and preferences, techniques that failed or worked |
@@ -510,7 +510,7 @@ Printer servers can start a print without asking. This server's instructions tel
 
 ## Limits
 
-- The closed-solid check is OpenSCAD's own. Two bodies that only share an edge pass it.
+- The closed-solid check reads the exported mesh. Above 256 MB it is skipped.
 - Overhangs are found, but whether one needs supports is left to the model: a flat region between two walls is a bridge, a ledge is not, and the server does not tell them apart. Wall thickness is measured only where `measure_design` is asked to look. The slicer preview is the final check.
 - Images show the bounding box fitted to the frame; there is no free camera yet.
 - Of a linked file only the file itself is edited; files it includes stay as they are. Code typed in OpenSCAD but not saved is not visible to the server.

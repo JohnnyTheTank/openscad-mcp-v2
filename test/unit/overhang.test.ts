@@ -90,3 +90,40 @@ describe("formatOverhangs", () => {
     );
   });
 });
+
+describe("findOverhangs: steps", () => {
+  it("sets the stairs of a stepped chamfer apart from real overhangs", () => {
+    /** A ledge facing down: a strip 0.1 mm wide and 20 mm long at height z. */
+    const ledge = (z: number) => [
+      [
+        [0, 0, z],
+        [0, 20, z],
+        [0.1, 20, z],
+      ],
+      [
+        [0, 0, z],
+        [0.1, 20, z],
+        [0.1, 0, z],
+      ],
+    ];
+    const stairs = [0.4, 0.5, 0.6, 0.7, 0.8, 0.9].flatMap(ledge);
+    const r = findOverhangs(mesh([...box([5, 5, 0], [6, 6, 1]), ...stairs]));
+    expect(r.regions).toEqual([]);
+    expect(r.steps.count).toBe(6);
+    expect(r.steps.area).toBeCloseTo(12);
+    expect(r.totalArea).toBe(0);
+  });
+
+  it("still reports a ledge wider than half a line", () => {
+    const r = findOverhangs(mesh([...box([0, 0, 0], [10, 10, 5]), ...box([-1, -1, 5], [11, 11, 6])]));
+    expect(r.regions).toHaveLength(1);
+    expect(r.regions[0]!.meanWidth).toBeGreaterThan(0.4);
+    expect(r.steps.count).toBe(0);
+  });
+
+  it("does not count a region inside the first layer", () => {
+    const r = findOverhangs(mesh([...box([0, 0, 0], [10, 10, 0.1]), ...box([-2, -2, 0.1], [12, 12, 3])]));
+    expect(r.regions).toEqual([]);
+    expect(r.steps.count).toBe(1);
+  });
+});

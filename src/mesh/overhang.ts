@@ -7,6 +7,11 @@
  * Nothing here decides whether a region needs supports: a flat region between two walls is a
  * bridge, the top of a small hole prints, a ledge sticking out does not. The region's extent and
  * narrowest width let the model judge which it is.
+ *
+ * One kind is set apart: a region whose mean width (2 · area / boundary length) is at most
+ * STEP_MM. That is a ledge narrower than half an extrusion line, such as each stair of a chamfer
+ * built from stacked offsets; the line below carries it, so it is a step, not an overhang. So is a
+ * region that ends within FIRST_LAYER_MM of the bed: the first layer is pressed onto the bed there.
  */
 import type { Mesh } from "./stl.js";
 
@@ -22,13 +27,32 @@ export interface OverhangRegion {
   /** Every face is horizontal (within 1°): a ceiling or the underside of a ledge. */
   flat: boolean;
   triangles: number;
+  /** 2 · area / boundary length in mm: the width of a strip, about half the side of a square. */
+  meanWidth: number;
+  /** Index of the body (MeshCheck.bodies) the region belongs to, when bodies were given. */
+  body?: number;
 }
 
 export interface OverhangReport {
   limitDeg: number;
-  /** Largest first. */
+  /** Largest first; without steps. */
   regions: OverhangRegion[];
+  /** Area of `regions` in mm². */
   totalArea: number;
+  /** Ledges narrower than STEP_MM or within the first layer: printed on the line below or the bed. */
+  steps: { count: number; area: number; maxZ: number };
+}
+
+/** Ledges at most this wide (mm) rest on the extrusion line below: half a 0.4 mm line. */
+export const STEP_MM = 0.2;
+/** Regions that end this close above the bed (mm) lie within the first layer, which is laid onto the bed. */
+export const FIRST_LAYER_MM = 0.3;
+
+export interface OverhangOptions {
+  /** Body index per triangle (MeshCheck.bodyOf); regions then name their body. */
+  bodyOf?: Int32Array;
+  /** Triangles of these bodies are left out (faces where parts only touch). */
+  skipBody?: (body: number) => boolean;
 }
 
 /** Faces within this height of the lowest point lie on the bed. */
@@ -38,7 +62,7 @@ const GRID = 1e-4;
 /** A few tenths of a degree of tolerance, so a 45° chamfer is not reported at a 45° limit. */
 const TOLERANCE_DEG = 0.5;
 
-export function findOverhangs(mesh: Mesh, limitDeg = 45): OverhangReport {
+export function findOverhangs(mesh: Mesh, limitDeg = 45, opts: OverhangOptions = {}): OverhangReport {
   const t = mesh.triangles;
   let minZ = Infinity;
   for (let i = 2; i < t.length; i += 3) if (t[i]! < minZ) minZ = t[i]!;
@@ -47,6 +71,7 @@ export function findOverhangs(mesh: Mesh, limitDeg = 45): OverhangReport {
 
   const picked: { tri: number; area: number; angle: number }[] = [];
   for (let k = 0; k < mesh.count; k++) {
+    if (opts.skipBody && opts.bodyOf && opts.skipBody(opts.bodyOf[k]!)) continue;
     const o = k * 9;
     const ax = t[o]!,
       ay = t[o + 1]!,
@@ -77,10 +102,13 @@ export function findOverhangs(mesh: Mesh, limitDeg = 45): OverhangReport {
     return i;
   };
   const owner = new Map<string, number>();
+  const keys: string[][] = [];
   picked.forEach((p, i) => {
+    keys[i] = [];
     for (let v = 0; v < 3; v++) {
       const o = p.tri * 9 + v * 3;
       const key = `${Math.round(t[o]! / GRID)},${Math.round(t[o + 1]! / GRID)},${Math.round(t[o + 2]! / GRID)}`;
+      keys[i]!.push(key);
       const seen = owner.get(key);
       if (seen === undefined) owner.set(key, i);
       else {
@@ -104,6 +132,8 @@ export function findOverhangs(mesh: Mesh, limitDeg = 45): OverhangReport {
         maxAngle: 0,
         flat: true,
         triangles: 0,
+        meanWidth: 0,
+        ...(opts.bodyOf ? { body: opts.bodyOf[p.tri]! } : {}),
       };
       groups.set(root, r);
     }
@@ -119,8 +149,50 @@ export function findOverhangs(mesh: Mesh, limitDeg = 45): OverhangReport {
       }
     }
   });
-  const regions = [...groups.values()]
-    .map((r) => ({ ...r, narrowest: Math.min(r.max[0] - r.min[0], r.max[1] - r.min[1]) }))
-    .sort((a, b) => b.area - a.area);
-  return { limitDeg, regions, totalArea: regions.reduce((s, r) => s + r.area, 0) };
+
+  // Boundary of each region: edges used by one of its faces only.
+  const edgeUse = new Map<string, { root: number; count: number; length: number }>();
+  picked.forEach((p, i) => {
+    const root = find(i);
+    for (let e = 0; e < 3; e++) {
+      const a = keys[i]![e]!;
+      const b = keys[i]![(e + 1) % 3]!;
+      if (a === b) continue;
+      const key = a < b ? `${a}|${b}` : `${b}|${a}`;
+      const used = edgeUse.get(key);
+      if (used) used.count++;
+      else {
+        const o1 = p.tri * 9 + e * 3;
+        const o2 = p.tri * 9 + ((e + 1) % 3) * 3;
+        const length = Math.hypot(t[o2]! - t[o1]!, t[o2 + 1]! - t[o1 + 1]!, t[o2 + 2]! - t[o1 + 2]!);
+        edgeUse.set(key, { root, count: 1, length });
+      }
+    }
+  });
+  const boundary = new Map<number, number>();
+  for (const e of edgeUse.values()) {
+    if (e.count === 1) boundary.set(e.root, (boundary.get(e.root) ?? 0) + e.length);
+  }
+
+  const all = [...groups.entries()].map(([root, r]) => {
+    const edge = boundary.get(root) ?? 0;
+    return {
+      ...r,
+      narrowest: Math.min(r.max[0] - r.min[0], r.max[1] - r.min[1]),
+      meanWidth: edge > 0 ? (2 * r.area) / edge : 0,
+    };
+  });
+  const isStep = (r: OverhangRegion) => r.meanWidth <= STEP_MM || r.max[2] <= minZ + FIRST_LAYER_MM;
+  const regions = all.filter((r) => !isStep(r)).sort((a, b) => b.area - a.area);
+  const stepList = all.filter(isStep);
+  return {
+    limitDeg,
+    regions,
+    totalArea: regions.reduce((s, r) => s + r.area, 0),
+    steps: {
+      count: stepList.length,
+      area: stepList.reduce((s, r) => s + r.area, 0),
+      maxZ: stepList.reduce((m, r) => Math.max(m, r.max[2]), 0),
+    },
+  };
 }

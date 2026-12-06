@@ -1,5 +1,19 @@
 # Changelog — openscad-mcp-v2
 
+## Unreleased
+
+### Fixed
+
+- Closedness is checked on the written mesh (STL or 3MF), no longer taken from OpenSCAD's summary. A lone `polyhedron()`, extrusion, `rotate_extrude` or BOSL2 gear was "not checked" before and an open one passed; now every result is a closed solid or an "OPEN mesh" with the number of open and inside-out edges.
+- Edges shared by 4 or more faces, where two solids touch along an edge or at a corner only, are a geometry warning with their place. They were reported as a closed solid, because Manifold writes such an edge with its own vertex copies; vertices are now welded by position first. In the A/B test this was a quarter of the printability points lost on assemblies.
+- "Touching only" is decided per body by volume, not by a bounding box that is flat on one axis. Contact faces at two heights or a tilted one were reported as an overlapping volume; a real overlap next to contact faces is now reported with its volume in mm³ and the contact area apart.
+- The stairs of a chamfer built from stacked offsets (the reference's `rounded_extrude`) and ledges within 0.3 mm of the bed no longer count as overhangs. They are summed up in one line instead. Measured on the A/B test's designs: the cable holder's 210 mm² and the spice insert's 741 mm² of "overhangs" were all such ledges.
+
+### Added
+
+- Volume, separate bodies (with volume and position) and, on plates with several bodies, the body of every overhang region.
+- `export_design` and `analyze_design` read 3MF files themselves (Zip64, as OpenSCAD writes them), so a 3MF export is checked without a second render.
+
 ## 1.3.0 — 2026-12-03
 
 ### Added

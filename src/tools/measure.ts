@@ -1,11 +1,11 @@
 /** measure_design: distances in the rendered model, read along lines and at points. */
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import * as z from "zod/v4";
 import { UserError } from "../errors.js";
 import { type Axis, lineSegments, pointState, type Segment, type Vec3 } from "../mesh/probe.js";
-import { parseBinaryStl } from "../mesh/stl.js";
+import { MAX_MESH_BYTES } from "../mesh/read.js";
 import { buildModel, formatValidation } from "../openscad/engine.js";
 import { readDesign } from "../workspace/designs.js";
 import { isEmptyModel } from "./analyze.js";
@@ -20,7 +20,7 @@ const label = z.string().max(60).optional().describe('What is measured, e.g. "ga
 const MAX_SEGMENTS = 40;
 
 /** A larger STL is not read into memory: a model that big is not a printable part. */
-export const MAX_STL_BYTES = 256 * 1024 * 1024;
+export const MAX_STL_BYTES = MAX_MESH_BYTES;
 
 const where = (p: Vec3) => `(${p.map(mm).join(", ")})`;
 
@@ -106,12 +106,12 @@ export function registerMeasureTools(env: ToolEnv) {
             { ...base, ...validationData(built.report) },
           );
         }
-        if ((built.bytes ?? 0) > MAX_STL_BYTES) {
+        if (!built.mesh) {
           throw new UserError(
             `The rendered model has ${Math.round((built.bytes ?? 0) / 1024 / 1024)} MB, more than measure_design reads (${MAX_STL_BYTES / 1024 / 1024} MB). Lower $fn or measure a simpler variant with \`params\`.`,
           );
         }
-        const mesh = parseBinaryStl(await readFile(built.file));
+        const mesh = built.mesh;
         const g = built.geometry;
         const out: string[] = [
           ...(head.filter(Boolean) as string[]),
