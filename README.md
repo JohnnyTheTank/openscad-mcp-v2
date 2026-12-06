@@ -403,7 +403,7 @@ Some call the key `servers` or `context_servers`; the fields inside are the same
 
 ### 3. Check the setup and ask for a part
 
-Ask the client to run `check_setup`: it reports the OpenSCAD version, the libraries it found, the workspace and the printer profiles, and says what is missing. From 1.1.0 on, `npx -y openscad-mcp-v2 --check` prints the same report in a terminal (exit code 1 when something is missing). After 1.4.0, a missing or too old OpenSCAD comes with the install command or download page for your system, and a missing BOSL2 with the command that installs it (optional, not a problem). Then describe a part, for example:
+Ask the client to run `check_setup`: it reports the OpenSCAD version, the libraries it found, the workspace and the printer profiles, and says what is missing. From 1.1.0 on, `npx -y openscad-mcp-v2 --check` prints the same report in a terminal (exit code 1 when something is missing). From 1.5.0 on, a missing or too old OpenSCAD comes with the install command or download page for your system, and a missing BOSL2 with the command that installs it (optional, not a problem). Then describe a part, for example:
 
 > A cable clip for the edge of my desk, desk 25 mm thick, room for three USB-C cables. Open it in OpenSCAD.
 
@@ -470,7 +470,7 @@ OpenSCAD exits with 0 after a failed `assert()` and still writes files, and it o
 
 ## Libraries
 
-Libraries in OpenSCAD's library folders are found automatically, and `get_guidelines` adds usage notes for BOSL2, NopSCADlib and MCAD when they are installed. To install BOSL2 into OpenSCAD's user library folder (after 1.4.0; needs git):
+Libraries in OpenSCAD's library folders are found automatically, and `get_guidelines` adds usage notes for BOSL2, NopSCADlib and MCAD when they are installed. To install BOSL2 into OpenSCAD's user library folder (from 1.5.0 on; needs git):
 
 ```bash
 npx -y openscad-mcp-v2 --install-bosl2
