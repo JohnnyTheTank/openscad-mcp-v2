@@ -1,0 +1,103 @@
+{
+  "round": "round3",
+  "max_points": 500,
+  "part_maxima": {
+    "fit": 125,
+    "func": 50,
+    "print": 100,
+    "judge": 150,
+    "eff": 50,
+    "param": 25
+  },
+  "ranking": ["openscad", "build123d"],
+  "servers": {
+    "openscad": {
+      "total": 448.4,
+      "parts": {
+        "fit": 120.0,
+        "func": 50.0,
+        "print": 91.8,
+        "judge": 122.5,
+        "eff": 42.9,
+        "param": 21.2
+      },
+      "models": {
+        "21-cable-holder": 82.53,
+        "22-spice-insert": 88.29,
+        "23-vacuum-adapter": 89.96,
+        "24-sd-box": 93.38,
+        "25-planter": 94.27
+      },
+      "runs": {
+        "openscad-r1": 448.4,
+        "openscad-r2": 448.5
+      },
+      "spread": 0.1,
+      "agent_mean": {
+        "tokens": 212322,
+        "duration_s": 655
+      }
+    },
+    "build123d": {
+      "total": 434.9,
+      "parts": {
+        "fit": 120.0,
+        "func": 50.0,
+        "print": 83.7,
+        "judge": 126.5,
+        "eff": 33.4,
+        "param": 21.2
+      },
+      "models": {
+        "21-cable-holder": 85.74,
+        "22-spice-insert": 87.84,
+        "23-vacuum-adapter": 84.44,
+        "24-sd-box": 86.1,
+        "25-planter": 90.77
+      },
+      "runs": {
+        "build123d-r1": 437.4,
+        "build123d-r2": 432.4
+      },
+      "spread": 5.0,
+      "agent_mean": {
+        "tokens": 305104,
+        "duration_s": 1344
+      }
+    }
+  },
+  "runs": {
+    "build123d-r1": {
+      "total": 437.4,
+      "agent": {
+        "duration_s": 1210,
+        "tokens": 266722,
+        "tool_uses": 56
+      }
+    },
+    "build123d-r2": {
+      "total": 432.4,
+      "agent": {
+        "duration_s": 1478,
+        "tokens": 343486,
+        "tool_uses": 98
+      }
+    },
+    "openscad-r1": {
+      "total": 448.4,
+      "agent": {
+        "duration_s": 603,
+        "tokens": 199895,
+        "tool_uses": 53
+      }
+    },
+    "openscad-r2": {
+      "total": 448.5,
+      "agent": {
+        "duration_s": 707,
+        "tokens": 224748,
+        "tool_uses": 71
+      }
+    }
+  }
+}
