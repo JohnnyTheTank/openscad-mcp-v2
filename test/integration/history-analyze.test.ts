@@ -77,7 +77,7 @@ describe("versions", () => {
 describe("set_parameters", () => {
   it("lists the parameters when called without values, and get_design shows them too", async () => {
     const r = await mcp.call("set_parameters", { name: "part" });
-    expect(r.text).toContain("- width = 40 (number)");
+    expect(r.text).toContain("- width = 40 (number, 10 … 200)");
     expect(r.text).toContain('- label = "A" (string)');
     expect((r.data!.parameters as { name: string }[]).map((p) => p.name)).toEqual([
       "width",

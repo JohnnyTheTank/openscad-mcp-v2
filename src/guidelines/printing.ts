@@ -106,7 +106,7 @@ difference() {
 | Topic | Rule |
 |---|---|
 | Wall thickness | at least 1.2 mm, 2–3 mm for parts under load, 4 mm and more for brackets and hooks |
-| Overhangs | at most 45° from vertical without supports; turn steeper ones into chamfers. \`analyze_design\` lists every steeper region with area, position and narrowest width (stairs of a stepped chamfer are counted apart): compare them with the PRINT ORIENTATION line |
+| Overhangs | at most 45° from vertical without supports; turn steeper ones into chamfers. \`analyze_design\` lists every steeper region with area, position and narrowest width (stairs of a stepped chamfer are counted apart): compare them with the PRINT ORIENTATION line. With \`orientations: true\` it compares the six sides on the bed; model the part in the orientation it prints in |
 | Bridges | under 50 mm between two supports |
 | Layer height | features in Z are multiples of 0.2 mm; details below 0.4 mm in XY do not print |
 | Clearance, moving parts | 0.2 mm per side (0.3–0.5 mm for a loose fit) |
@@ -209,6 +209,8 @@ Everyday parts, the questions a user asks first:
 - How does the content go in and come out, and what keeps it there: a lip, a detent, end walls, a stop?
 - Where do fingers grip to open, insert or pull it: a recess, a tab, a knurl?
 - Where can water, dust or crumbs go: drain holes, open bottoms, no pockets that trap them?
+
+A part with Customizer ranges: \`check_parameters\` renders every number parameter at both ends of its range. Fix what fails there (narrow the range or let the code follow it), and use or remove a parameter that changes nothing.
 
 ## After the first version
 

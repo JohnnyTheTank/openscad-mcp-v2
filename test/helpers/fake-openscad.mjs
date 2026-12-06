@@ -71,12 +71,15 @@ function run() {
       if (typeof initial === "number" && Number.isNaN(initial)) continue;
       // A Customizer list in the trailing comment, e.g. `// [all, box, lid]` (ranges have colons).
       const list = /\/\/\s*\[([^\]:]+)\]/.exec(line)?.[1];
+      // A slider range, `// [min:max]` or `// [min:step:max]`.
+      const range = /\/\/\s*\[(-?[\d.]+)(?::(-?[\d.]+))?:(-?[\d.]+)\]/.exec(line);
       parameters.push({
         name: m[1],
         initial,
         type: typeof initial === "string" ? "string" : typeof initial === "boolean" ? "boolean" : "number",
         group: "Parameters",
         ...(list ? { options: list.split(",").map((v) => ({ name: v.trim(), value: v.trim() })) } : {}),
+        ...(range ? { min: Number(range[1]), max: Number(range[3]), step: Number(range[2] ?? 1) } : {}),
       });
     }
     console.log(JSON.stringify({ parameters, title: name.replace(/\.scad$/, "") }));
@@ -96,7 +99,12 @@ function run() {
   if (has("unknown")) say(`WARNING: Ignoring unknown module 'nope' in file ${name}, line 1`);
   for (const [k, v] of Object.entries(defines)) say(`ECHO: "${k}", ${v}`);
   say('ECHO: "fake", 1');
-  if (has("assert")) {
+  // `// FAKE:failabove=wall=3`: the assert fails when -D sets `wall` above 3.
+  const above = /\/\/ FAKE:failabove=(\w+)=([\d.]+)/.exec(code);
+  if (
+    has("assert") ||
+    (above && defines[above[1]] !== undefined && Number(defines[above[1]]) > Number(above[2]))
+  ) {
     // Like the real thing: the message is an ERROR, the exit code stays 0 and files are written.
     say(`ERROR: Assertion '(wall >= 1.2)' failed: "wall too thin" in file ${name}, line 3`);
     say(`TRACE: called by 'assert' in file ${name}, line 3`);
@@ -109,6 +117,9 @@ function run() {
   }
   let size = /\/\/ FAKE:size=([\d.]+),([\d.]+),([\d.]+)/.exec(code)?.slice(1).map(Number) ?? [10, 20, 30];
   let minZ = Number(/\/\/ FAKE:minz=(-?[\d.]+)/.exec(code)?.[1] ?? 0);
+  // `// FAKE:widthfrom=w`: the box is as wide in X as -D sets `w`.
+  const widthFrom = /\/\/ FAKE:widthfrom=(\w+)/.exec(code)?.[1];
+  if (widthFrom && defines[widthFrom] !== undefined) size = [Number(defines[widthFrom]), size[1], size[2]];
   let lo = [0, 0, minZ];
   let tris;
   // A part value placed as a box: `// FAKE:box:asm_lid=x0,y0,z0,x1,y1,z1`.

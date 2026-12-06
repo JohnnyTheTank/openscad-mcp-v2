@@ -19,6 +19,9 @@
 - `render_views` with `assembly: true`: every asm_ part and ref_ object in one image, each in its own colour and named in the caption; with `section` each part's cut faces get a lighter shade of its colour. A section of the assembled parts and the user's object no longer needs a hand-built pose, and ref_ objects show in rendered images, which `%` placeholders do not.
 - `export_design` `parts` takes a list of `part` values; `parts: true` also writes the print plate and every asm_ part (not checked against the bed: it is in its position of use). Files are named after the `part` value (`-v0003-lid.3mf`); `file_name` replaces the hash of other overrides. ref_ values are never exported.
 
+- `check_parameters`: the design rendered with each number parameter at the ends of its Customizer range (the first and last entry of a dropdown, ±10 % without a range), one at a time. Reports failed `assert()`s with their message, empty and open models, walls thinner than `min_wall` (0.8 mm by default, sampled with rays from 400 points on the surface into the material, `src/mesh/thickness.ts`), and parameters whose values leave the geometry identical. In the A/B test a tube adapter's `tube_id` changed nothing and a range end fired an assert, and nobody tried them.
+- `analyze_design` with `orientations: true`: the rendered mesh turned in memory so each of its six sides lies on the bed, with overhang area and regions, the area lying flat on the bed and the size in each, least overhang first, and the `rotate()` that gives it. No extra render; the rotations are checked against OpenSCAD's own `rotate()` in the smoke test.
+
 ### Guidelines
 
 - Two short checklists before a part is done: finishing (broken edges, elephant-foot chamfer, a collar where a pin meets a plate, lead-ins) and everyday use (what holds the content, grip, where dirt goes). In the A/B test the blind judge took the most points in every round.

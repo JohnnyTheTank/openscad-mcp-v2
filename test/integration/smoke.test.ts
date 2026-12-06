@@ -567,6 +567,68 @@ else if (part == "asm_b")
     expect(helix.text).toMatch(/Pose "same"[^\n]*\n[\s\S]*?asm_a × asm_b: OVERLAP/);
   });
 
+  it("finds a parameter the code ignores, an assert at a range end and walls that get too thin", async () => {
+    // Like round 3's tube adapter: the bore follows the wall, not tube_id.
+    const code = `// Outer diameter (mm)
+hose_od = 20; // [12:40]
+// Inner diameter of the tube (mm)
+tube_id = 14; // [8:30]
+// Wall thickness (mm)
+wall = 2; // [0.4:0.1:4]
+// Length (mm)
+length = 20; // [10:60]
+
+assert(hose_od - 2 * wall > 10, "bore narrower than 10 mm");
+
+$fn = 64;
+difference() {
+  cylinder(d = hose_od, h = length);
+  translate([0, 0, -1]) cylinder(d = hose_od - 2 * wall, h = length + 2);
+}
+`;
+    await mcp.call("create_design", { name: "smoke adapter", code, preview: false });
+    const r = await mcp.call("check_parameters", { name: "smoke-adapter" });
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain("As it is: 20 × 20 × 20 mm, thinnest wall about 2 mm.");
+    expect(r.text).toContain("- tube_id (range: 8 and 30; now 14): no effect");
+    expect(r.text).toContain(
+      `- hose_od = 12 (range: 12 and 40; now 20): Assertion '((hose_od - (2 * wall)) > 10)' failed: "bore narrower than 10 mm" (line 10).`,
+    );
+    expect(r.text).toMatch(/- wall = 0\.4 \(range: 0\.4 and 4; now 2\): thinnest wall about 0\.4 mm at/);
+    expect(r.text).toContain(
+      "- length (range: 10 and 60; now 20): 10 → 20 × 20 × 10 mm, 60 → 20 × 20 × 60 mm",
+    );
+  });
+
+  it("finds the orientation without overhangs, with the rotate() OpenSCAD turns the same way", async () => {
+    const body = "cube([10, 20, 40]);\ntranslate([0, 0, 32]) cube([40, 20, 8]);";
+    await mcp.call("create_design", { name: "smoke gamma", code: `${body}\n`, preview: false });
+    const r = await mcp.call("analyze_design", { name: "smoke-gamma", orientations: true });
+    expect(r.text).toContain(
+      "- as written (bottom on the bed): overhangs 600 mm² in 1 region, bed contact 200 mm², 40 × 20 × 40 mm",
+    );
+    expect(r.text).toContain("Least overhang: ");
+    const rows = r.data!.orientations as {
+      id: string;
+      rotate: number[];
+      overhang_area_mm2: number;
+      bed_contact_mm2: number;
+    }[];
+    expect(rows[0]!.overhang_area_mm2).toBe(0);
+    // Every row agrees with OpenSCAD's own rotate() of the model.
+    for (const row of rows) {
+      const name = `smoke gamma ${row.id}`;
+      await mcp.call("create_design", {
+        name,
+        code: `rotate([${row.rotate.join(", ")}]) {\n${body}\n}\n`,
+        preview: false,
+      });
+      const turned = await mcp.call("analyze_design", { name: name.replace(/ /g, "-") });
+      const overhangs = turned.data!.overhangs as { total_area_mm2: number };
+      expect(overhangs.total_area_mm2, row.id).toBeCloseTo(row.overhang_area_mm2, 1);
+    }
+  });
+
   it("renders every BOSL2 snippet of the library notes as a valid solid", async () => {
     const { libraries } = await getInfo(real!.bin);
     if (!libraries.some((l) => l.name === "BOSL2")) return;
