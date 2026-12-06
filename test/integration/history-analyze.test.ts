@@ -111,6 +111,16 @@ describe("set_parameters", () => {
     );
   });
 
+  it("widens the slider comment when it does not reach the new value", async () => {
+    const r = await mcp.call("set_parameters", { name: "part", params: { width: 250.5 }, preview: false });
+    expect(r.text).toContain(
+      "Note: the slider of width did not reach the new value, so its range comment changed from [10:1:200] to [10:0.1:250.5].",
+    );
+    expect(r.data).toMatchObject({ ranges: [{ name: "width", from: "[10:1:200]", to: "[10:0.1:250.5]" }] });
+    const code = await readFile(path.join(env.config.workspace, "part", "part.scad"), "utf8");
+    expect(code).toContain("width = 250.5; // [10:0.1:250.5]");
+  });
+
   it("refuses unknown parameters, wrong types and unchanged values", async () => {
     const unknown = await mcp.call("set_parameters", { name: "part", params: { depth: 5 } });
     expect(unknown.isError).toBe(true);

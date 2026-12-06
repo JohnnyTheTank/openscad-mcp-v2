@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- `set_parameters` with a number its Customizer slider cannot reach (outside the range, or between two steps, like 2.5 on a 0.2 step from 1.6) also fits the slider comment: the range is widened or the step made finer, and the result says so. Agents changed such values through `update_design` to fix the slider themselves.
 - Closedness is checked on the written mesh (STL or 3MF), no longer taken from OpenSCAD's summary. A lone `polyhedron()`, extrusion, `rotate_extrude` or BOSL2 gear was "not checked" before and an open one passed; now every result is a closed solid or an "OPEN mesh" with the number of open and inside-out edges.
 - Edges shared by 4 or more faces, where two solids touch along an edge or at a corner only, are a geometry warning with their place. They were reported as a closed solid, because Manifold writes such an edge with its own vertex copies; vertices are now welded by position first. In the A/B test this was a quarter of the printability points lost on assemblies.
 - "Touching only" is decided per body by volume, not by a bounding box that is flat on one axis. Contact faces at two heights or a tilted one were reported as an overlapping volume; a real overlap next to contact faces is now reported with its volume in mm³ and the contact area apart.
