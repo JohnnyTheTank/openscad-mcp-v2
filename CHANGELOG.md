@@ -13,6 +13,13 @@
 
 - Volume, separate bodies (with volume and position) and, on plates with several bodies, the body of every overhang region.
 - `export_design` and `analyze_design` read 3MF files themselves (Zip64, as OpenSCAD writes them), so a 3MF export is checked without a second render.
+- `check_assembly`: the parts of a design in their position of use (`asm_<name>` values of `part`) and the user's object (`ref_<name>`, e.g. a desk top a clamp grips) are rendered one by one and checked pair by pair: overlap with volume and place, touching with the contact area, or apart with the nearest gap (up to 5 mm, at facet resolution). Poses through `variants`. In the A/B test every agent built `show`/`show_overlap` switches into its designs by hand, and a clamp narrower than its desk went unnoticed.
+- `render_views` with `assembly: true`: every asm_ part and ref_ object in one image, each in its own colour and named in the caption; with `section` each part's cut faces get a lighter shade of its colour. A section of the assembled parts and the user's object no longer needs a hand-built pose, and ref_ objects show in rendered images, which `%` placeholders do not.
+- `export_design` `parts` takes a list of `part` values; `parts: true` also writes the print plate and every asm_ part (not checked against the bed: it is in its position of use). Files are named after the `part` value (`-v0003-lid.3mf`); `file_name` replaces the hash of other overrides. ref_ values are never exported.
+
+### Guidelines
+
+- "Parts that fit or move together" teaches `asm_` and `ref_` values with `check_assembly` instead of `show`/`show_overlap` switches; the BOSL2 thread and planetary examples use them too. The section and measuring advice stay, on `assembly: true` and `part: "assembled"`.
 
 ## 1.3.0 — 2026-12-03
 

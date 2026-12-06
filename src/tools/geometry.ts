@@ -49,7 +49,7 @@ const boxText = (g: Geometry) =>
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const vol = (n: number) => (Math.abs(n) >= 100 ? String(Math.round(n)) : mm(n));
-const placeText = (p: { min: number[]; max: number[] }) =>
+export const placeText = (p: { min: number[]; max: number[] }) =>
   ["X", "Y", "Z"]
     .map((a, i) => {
       const lo = p.min[i]!;
@@ -152,17 +152,18 @@ export function meshData(g: Geometry): Record<string, unknown> {
 /** Size, bounding box, closedness and bed contact in one line: one variant of analyze_design. */
 export function briefGeometry(
   geometry: Geometry,
-  opts: { touching?: boolean } = {},
+  opts: { touching?: boolean; skipBed?: boolean } = {},
 ): { line: string; data: Record<string, unknown> } {
-  const bed = opts.touching ? undefined : bedWarning(geometry.min[2]);
+  const skipBed = opts.touching || opts.skipBed;
+  const bed = skipBed ? undefined : bedWarning(geometry.min[2]);
   const problems = geometry.check ? meshWarnings(geometry.check, { sheetsAreContacts: true }) : [];
   return {
-    line: `Size: ${sizeText(geometry)}; bounding box ${boxText(geometry)}; ${opts.touching ? "faces without volume." : `${meshText(geometry)}; ${bed ? `not on the bed. ${bed}` : "lowest point on z = 0."}`}${problems.map((p) => ` ${p}`).join("")}`,
+    line: `Size: ${sizeText(geometry)}; bounding box ${boxText(geometry)}; ${opts.touching ? "faces without volume." : `${meshText(geometry)}${opts.skipBed ? "." : `; ${bed ? `not on the bed. ${bed}` : "lowest point on z = 0."}`}`}${problems.map((p) => ` ${p}`).join("")}`,
     data: {
       size_mm: geometry.size,
       bounding_box: { min: geometry.min, max: geometry.max },
       ...meshData(geometry),
-      ...(opts.touching ? {} : { on_bed: bed === undefined }),
+      ...(skipBed ? {} : { on_bed: bed === undefined }),
     },
   };
 }

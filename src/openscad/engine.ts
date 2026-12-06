@@ -373,7 +373,7 @@ export const SECTION_COLOR = "orange";
 export const SECTION_VIEW: Record<Section["axis"], ViewName> = { x: "right", y: "front", z: "top" };
 
 /** Half-space that keeps y ≥ at, x ≤ at or z ≤ at: the side away from the matching view. */
-export function sectionScad(section: Section, model = "model.stl"): string {
+export function halfSpace(section: Section): string {
   const h = 10000;
   const at = section.at;
   const corner = {
@@ -381,9 +381,35 @@ export function sectionScad(section: Section, model = "model.stl"): string {
     y: [-h, at, -h],
     z: [-h, -h, at - 2 * h],
   }[section.axis];
+  return `translate([${corner.join(", ")}]) cube(${2 * h})`;
+}
+
+export function sectionScad(section: Section, model = "model.stl"): string {
   // With Manifold, faces keep the colour of the body they come from: the cut faces turn orange
   // (verified with OpenSCAD 2026.10 in render mode), which makes walls and gaps easy to read.
-  return `intersection() {\n  import("${model}", convexity = 10);\n  color("${SECTION_COLOR}") translate([${corner.join(", ")}]) cube(${2 * h});\n}\n`;
+  return `intersection() {\n  import("${model}", convexity = 10);\n  color("${SECTION_COLOR}") ${halfSpace(section)};\n}\n`;
+}
+
+/** One mesh of a scene: an STL file in the scene's folder, its colour and the colour of its cut faces. */
+export interface SceneItem {
+  file: string;
+  color: string;
+  cutColor: string;
+}
+
+/**
+ * Several meshes in their own colours, optionally cut open. Each mesh gets its own half-space in
+ * a lighter shade of its colour, so cut faces still show which part they belong to (one orange
+ * half-space would paint every part's cut the same; verified with 2026.10).
+ */
+export function sceneScad(items: SceneItem[], section?: Section): string {
+  return items
+    .map((it) =>
+      section
+        ? `intersection() {\n  color("${it.color}") import("${it.file}", convexity = 10);\n  color("${it.cutColor}") ${halfSpace(section)};\n}\n`
+        : `color("${it.color}") import("${it.file}", convexity = 10);\n`,
+    )
+    .join("");
 }
 
 /**
@@ -400,6 +426,81 @@ export function sectionFit(
   // y keeps y >= at; x and z keep the side below the plane.
   if (section.axis === "y") return section.at >= hi ? "misses" : section.at <= lo ? "no-cut" : "cuts";
   return section.at <= lo ? "misses" : section.at >= hi ? "no-cut" : "cuts";
+}
+
+/** Renders a generated .scad in `cwd` into one PNG per view (full render). */
+export async function renderScadViews(
+  bin: string,
+  config: Pick<Config, "renderTimeoutMs" | "imageSize" | "colorScheme">,
+  opts: {
+    cwd: string;
+    file: string;
+    views: ViewName[];
+    out: (view: ViewName) => string;
+    signal?: AbortSignal;
+  },
+): Promise<{ view: ViewName; file: string; report: RunReport; data?: string }[]> {
+  return Promise.all(
+    opts.views.map(async (view) => {
+      const file = opts.out(view);
+      await rm(file, { force: true });
+      const run = await runOpenScad(bin, {
+        args: imageArgs({
+          file: opts.file,
+          out: file,
+          view,
+          mode: "render",
+          size: config.imageSize,
+          colorScheme: config.colorScheme,
+        }),
+        cwd: opts.cwd,
+        timeoutMs: config.renderTimeoutMs,
+        signal: opts.signal,
+      });
+      const report = toReport(run, config.renderTimeoutMs);
+      const png = report.ok ? await readFile(file).catch(() => undefined) : undefined;
+      const data = png?.subarray(0, 4).equals(PNG_MAGIC) ? png.toString("base64") : undefined;
+      if (report.ok && !data) {
+        report.ok = false;
+        report.errors.push({ severity: "error", message: `OpenSCAD wrote no image for the ${view} view.` });
+      }
+      return { view, file, report, ...(data ? { data } : {}) };
+    }),
+  );
+}
+
+/** What a generated scene (imports of meshes) produced: nothing, or a mesh with its checks. */
+export interface SceneMesh {
+  report: RunReport;
+  /** OpenSCAD said the result is empty: the meshes do not meet. */
+  empty: boolean;
+  geometry?: Geometry;
+  mesh?: Mesh;
+}
+
+/** Renders a generated .scad in `cwd` (imports of meshes there) into a binary STL and checks it. */
+export async function meshOfScad(
+  bin: string,
+  config: Pick<Config, "renderTimeoutMs">,
+  opts: { cwd: string; file: string; out: string; signal?: AbortSignal },
+): Promise<SceneMesh> {
+  const summaryFile = `${opts.out}.summary.json`;
+  const run = await runOpenScad(bin, {
+    args: exportArgs({ file: opts.file, out: opts.out, format: "stl", summaryFile }),
+    cwd: opts.cwd,
+    timeoutMs: config.renderTimeoutMs,
+    signal: opts.signal,
+  });
+  const report = toReport(run, config.renderTimeoutMs);
+  const empty =
+    report.errors.length > 0 &&
+    report.errors.every((e) => /^Current top level object is empty/.test(e.message));
+  if (!report.ok) return { report, empty };
+  const geometry = parseSummary(await readFile(summaryFile, "utf8").catch(() => ""));
+  const mesh = geometry ? await readMesh(opts.out, "stl").catch(() => undefined) : undefined;
+  if (!geometry || !mesh) return { report, empty: false };
+  const check = inspectMesh(mesh);
+  return { report, empty: false, mesh, geometry: { ...geometry, closed: check.closed, check } };
 }
 
 /**
@@ -445,33 +546,13 @@ export async function renderSection(
     }
     await writeFile(path.join(tmp, "section.scad"), sectionScad(opts.section));
     await mkdir(design.paths.renders, { recursive: true });
-    const runs = await Promise.all(
-      opts.views.map(async (view) => {
-        const file = path.join(design.paths.renders, `section-${axis}-${view}.png`);
-        await rm(file, { force: true });
-        const run = await runOpenScad(bin, {
-          args: imageArgs({
-            file: "section.scad",
-            out: file,
-            view,
-            mode: "render",
-            size: config.imageSize,
-            colorScheme: config.colorScheme,
-          }),
-          cwd: tmp,
-          timeoutMs: config.renderTimeoutMs,
-          signal: opts.signal,
-        });
-        const report = toReport(run, config.renderTimeoutMs);
-        const png = report.ok ? await readFile(file).catch(() => undefined) : undefined;
-        const data = png?.subarray(0, 4).equals(PNG_MAGIC) ? png.toString("base64") : undefined;
-        if (report.ok && !data) {
-          report.ok = false;
-          report.errors.push({ severity: "error", message: `OpenSCAD wrote no image for the ${view} view.` });
-        }
-        return { view, file, report, data };
-      }),
-    );
+    const runs = await renderScadViews(bin, config, {
+      cwd: tmp,
+      file: "section.scad",
+      views: opts.views,
+      out: (view) => path.join(design.paths.renders, `section-${axis}-${view}.png`),
+      signal: opts.signal,
+    });
     const failed = runs.find((r) => !r.report.ok);
     // The design's own console output (echo, warnings) comes from the full render.
     const report: Validation = failed

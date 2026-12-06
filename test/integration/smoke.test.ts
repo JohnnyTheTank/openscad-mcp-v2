@@ -183,7 +183,7 @@ difference() {
     const code = /## Parts that fit or move together\n[\s\S]*?```scad\n([\s\S]*?)```/.exec(
       PRINTING_GUIDELINES,
     )?.[1];
-    expect(code).toContain('show = "print";');
+    expect(code).toContain('part = "all"; // [all, socket, peg, asm_socket, asm_peg, assembled]');
     const created = await mcp.call("create_design", { name: "smoke fit", code: code!, preview: false });
     expect(created.text).toContain("OpenSCAD: OK (0 errors, 0 warnings).");
     const layout = await mcp.call("analyze_design", { name: "smoke-fit" });
@@ -192,44 +192,54 @@ difference() {
     expect(layout.text).toContain(
       "Overhangs (faces more than 45° from vertical that point down and are not on the bed): none.",
     );
+    // The assembly the guidelines describe: the peg stands on the floor of its hole, 0.2 mm all around.
+    const fits = await mcp.call("check_assembly", { name: "smoke-fit" });
+    expect(fits.text).toMatch(
+      /- asm_socket × asm_peg: touching, 78\.\d+ mm² of contact at X -5 … 5, Y -5 … 5, Z 2/,
+    );
+    expect(fits.data?.ok).toBe(true);
+    const tight = await mcp.call("check_assembly", {
+      name: "smoke-fit",
+      variants: [
+        { label: "as designed", params: {} },
+        { label: "too tight", params: { clearance: -0.5 } },
+      ],
+    });
+    expect(tight.text).toMatch(/Pose "too tight"[\s\S]*- asm_socket × asm_peg: OVERLAP, \d+(\.\d+)? mm³/);
+    expect(tight.data?.ok).toBe(false);
+    // Lifted 0.5 mm: apart, with the gap below the peg.
+    await mcp.call("update_design", {
+      name: "smoke-fit",
+      edits: [{ old_string: "translate([0, 0, 2]) peg();", new_string: "translate([0, 0, 2.5]) peg();" }],
+      preview: false,
+    });
+    const lifted = await mcp.call("check_assembly", { name: "smoke-fit" });
+    expect(lifted.text).toContain("- asm_socket × asm_peg: apart, nearest 0.2 mm");
+    await mcp.call("update_design", {
+      name: "smoke-fit",
+      edits: [{ old_string: "translate([0, 0, 2.5]) peg();", new_string: "translate([0, 0, 2]) peg();" }],
+      preview: false,
+    });
     const section = await mcp.call("render_views", {
       name: "smoke-fit",
       section: { axis: "y" },
-      params: { show: "assembled" },
+      assembly: true,
     });
     expect(section.text).toContain("Cut open at y = 0 mm");
+    expect(section.text).toContain("Colours: asm_socket blue, asm_peg orange.");
     expect(section.text).toContain("OpenSCAD: OK");
     expect(section.images).toHaveLength(2);
     // The line the guidelines give: socket wall, clearance, peg, clearance, socket wall.
     const fit = await mcp.call("measure_design", {
       name: "smoke-fit",
       lines: [{ through: [0, 0, 6], axis: "x" }],
-      params: { show: "assembled" },
+      params: { part: "assembled" },
     });
     expect(fit.text).toContain(
       "solid 9.8 (-15 … -5.2), empty 0.2 (-5.2 … -5), solid 10 (-5 … 5), empty 0.2 (5 … 5.2), solid 9.8 (5.2 … 15)",
     );
     const missed = await mcp.call("render_views", { name: "smoke-fit", section: { axis: "z", at: -5 } });
     expect(missed.text).toContain("leaves nothing of the model (the model spans z = 0 … 12 mm)");
-    const overlap = await mcp.call("analyze_design", { name: "smoke-fit", params: { show_overlap: true } });
-    expect(overlap.isError).toBe(false);
-    expect(overlap.text).toContain("Empty: with these parameter overrides the model has no geometry.");
-    const tight = await mcp.call("analyze_design", {
-      name: "smoke-fit",
-      params: { show_overlap: true, clearance: -0.5 },
-    });
-    expect(tight.text).toContain("Size: 10 × 10 × 8 mm");
-    // The same two checks in one call.
-    const both = await mcp.call("analyze_design", {
-      name: "smoke-fit",
-      params: { show_overlap: true },
-      variants: [
-        { label: "as designed", params: {} },
-        { label: "too tight", params: { clearance: -0.5 } },
-      ],
-    });
-    expect(both.text).toMatch(/Variant "as designed"[^\n]*\n- Empty: /);
-    expect(both.text).toMatch(/Variant "too tight"[^\n]*\n- Size: 10 × 10 × 8 mm/);
     const views = await mcp.call("update_design", {
       name: "smoke-fit",
       edits: [{ old_string: "clearance = 0.2;", new_string: "clearance = 0.25;" }],
@@ -237,11 +247,48 @@ difference() {
     });
     expect(views.text).toContain("Images attached (iso, bottom; rendered geometry");
     expect(views.images).toHaveLength(2);
-    // The guidelines' `part` parameter: one file per part, each alone on the bed.
+    // The guidelines' `part` parameter: the layout, each part alone on the bed, each asm_ part in place.
     const parts = await mcp.call("export_design", { name: "smoke-fit", parts: true, format: "stl" });
-    expect(parts.text).toContain('Exported 2 of 2 parts of "smoke-fit"');
+    expect(parts.text).toContain('Exported 5 of 5 parts of "smoke-fit"');
     expect(parts.text).toMatch(/Part "socket": .*-socket\.stl[\s\S]*Size: 30 × 30 × 10 mm/);
     expect(parts.text).toMatch(/Part "peg": .*-peg\.stl[\s\S]*Size: 10 × 10 × 12 mm/);
+    expect(parts.text).toMatch(/Part "asm_peg": .*-asm-peg\.stl .*\n {2}Position of use/);
+    expect(parts.text).not.toContain("above the bed");
+  });
+
+  it("checks a clamp against the desk it grips", async () => {
+    const code = `// Which part to draw
+part = "all"; // [all, clamp, asm_clamp, ref_desk]
+// Desk thickness (mm)
+desk = 25;
+// Opening of the clamp (mm)
+opening = 24;
+module clamp() difference() {
+  cube([30, 20, opening + 10]);
+  translate([10, -1, 5]) cube([21, 22, opening]);
+}
+// PRINT ORIENTATION: on its side, no supports.
+if (part == "ref_desk") translate([20, -20, 5]) cube([60, 60, desk]);
+else clamp();
+`;
+    await mcp.call("create_design", { name: "smoke clamp", code, preview: false });
+    const narrow = await mcp.call("check_assembly", { name: "smoke-clamp" });
+    expect(narrow.text).toContain(
+      "- asm_clamp × ref_desk: OVERLAP, 200 mm³ (200 mm³ at X 20 … 30, Y 0 … 20, Z 29 … 30): the part runs into ref_desk: it does not fit there, unless that is a deliberate press fit or grip.",
+    );
+    const fits = await mcp.call("check_assembly", {
+      name: "smoke-clamp",
+      variants: [
+        { label: "exact", params: { opening: 25 } },
+        { label: "loose", params: { opening: 25.5 } },
+      ],
+    });
+    expect(fits.text).toContain(
+      "- asm_clamp × ref_desk: touching, 400 mm² of contact at X 20 … 30, Y 0 … 20, Z 5; X 20 … 30, Y 0 … 20, Z 30",
+    );
+    expect(fits.text).toContain(
+      "- asm_clamp × ref_desk: touching, 200 mm² of contact at X 20 … 30, Y 0 … 20, Z 5,",
+    );
   });
 
   it("finds the overhangs of a mushroom and lets a 45° chamfer pass", async () => {
@@ -456,13 +503,12 @@ else union() { touching_pair(); translate([40, 0, 0]) intersection() { cube(20);
       const analysis = await mcp.call("analyze_design", { name: `smoke-bosl2-${i}` });
       expect(analysis.text, name).toContain("Mesh: closed solid");
       expect(analysis.data?.duration_ms, name).toBeLessThan(10_000);
-      if (snippet.includes("show_overlap = false;")) {
-        // The snippet's own overlap check: the parts fit when screwed together.
-        const overlap = await mcp.call("analyze_design", {
-          name: `smoke-bosl2-${i}`,
-          params: { show_overlap: true },
-        });
-        expect(overlap.text, name).toContain("Empty: with these parameter overrides");
+      if (snippet.includes("asm_")) {
+        // The snippet's own assembly: the parts fit when screwed together or meshed.
+        const assembly = await mcp.call("check_assembly", { name: `smoke-bosl2-${i}` });
+        expect(assembly.text, name).not.toContain("OVERLAP");
+        expect(assembly.text, name).toContain("no overlap");
+        expect(assembly.data?.ok, name).toBe(true);
       }
     }
   });

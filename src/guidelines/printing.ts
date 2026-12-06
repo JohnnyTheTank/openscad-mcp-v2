@@ -139,7 +139,7 @@ Metric screws (mm):
 
 ## Parts that fit or move together
 
-Lids, threads, gears, hinges and snap fits succeed or fail in the gap between two parts, and the outside views do not show it. Build an assembled pose and an overlap check into the design as parameters and look at them without changing the file, through \`params\` on \`render_views\` and \`analyze_design\`:
+Lids, threads, gears, hinges and snap fits succeed or fail in the gap between two parts, and the outside views do not show it. Give the \`part\` parameter one more value per part, \`asm_<name>\`: that part alone, where it sits when assembled. \`check_assembly\` renders every asm_ value on its own and reports for every pair whether they overlap, touch or stay apart, without an overlap check in the code:
 
 \`\`\`scad
 // Peg in a socket: two parts printed side by side.
@@ -150,14 +150,8 @@ peg_diameter = 10;
 clearance = 0.2;
 
 /* [Parts] */
-// all: every part, laid out for printing; socket or peg: that part alone
-part = "all"; // [all, socket, peg]
-
-/* [Checks] */
-// print: the print layout; assembled: the parts in place
-show = "print"; // [print, assembled]
-// Only the overlap of the assembled parts: analyze_design reports "Empty" when they do not touch
-show_overlap = false;
+// all: the print layout; socket, peg: that part alone; asm_: that part in its place; assembled: all in place
+part = "all"; // [all, socket, peg, asm_socket, asm_peg, assembled]
 
 $fn = $preview ? 32 : 64;
 
@@ -168,26 +162,31 @@ module socket() difference() {
   translate([0, 0, 2]) cylinder(d = peg_diameter + 2 * clearance, h = 10);
 }
 module peg() cylinder(d = peg_diameter, h = 12);
-module peg_in_place() translate([0, 0, 2]) peg();
+// Each part moved into its place in the assembly
+module asm_socket() socket();
+module asm_peg() translate([0, 0, 2]) peg();
 
-if (show_overlap) intersection() { socket(); peg_in_place(); }
-else if (show == "assembled") { socket(); peg_in_place(); }
-else if (part == "socket") socket();
+if (part == "socket") socket();
 else if (part == "peg") peg();
+else if (part == "asm_socket") asm_socket();
+else if (part == "asm_peg") asm_peg();
+else if (part == "assembled") { asm_socket(); asm_peg(); }
 else { translate([-10, 0, 0]) socket(); translate([20, 0, 0]) peg(); } // centred, 10 mm apart
 \`\`\`
 
 - Lay several parts out along X, 5 mm or more apart, the group centred on the origin. The automatic image then shows all of them; a part placed at +Y hides behind a taller one.
-- \`render_views\` with \`section: {axis: "y", at: 0}\` and \`params: {show: "assembled"}\` cuts the assembly open: the \`front\` view shows the fit in profile, cut faces in orange: lips in grooves, threads, pins in their holes, the gap all around.
-- \`measure_design\` with \`params: {show: "assembled"}\` gives the gap in numbers: a line across the fit, \`{through: [0, 0, 6], axis: "x"}\`, returns the solid and empty stretches along X, here socket wall, 0.2 empty, peg 10, 0.2 empty, socket wall. Measure clearances, wall thicknesses and hole sizes this way instead of estimating them from an image; one call takes up to 10 lines.
-- \`analyze_design\` with \`params: {show_overlap: true}\` answers whether the parts collide: "Empty" means they do not touch, "Touching only" means faces meet without overlapping (a lid resting on a rim), a volume in mm³ means they overlap there, also when other pairs only touch. Every call is a full render, so let one call answer for all parts: with more than two, \`show_overlap\` is the union of the intersections of every pair that can meet (\`union() { intersection() { a(); b(); } intersection() { b(); c(); } }\`). A moving part gets a pose parameter (an angle) and at most three checks: the print pose, one pose in between, and just past the end stop, all in one call with \`variants\`: \`[{label: "print", params: {show_overlap: true, angle: 0}}, {label: "half", params: {show_overlap: true, angle: 90}}, {label: "past the stop", params: {show_overlap: true, angle: 195}}]\`. Do not sweep a pose or search for a clearance with repeated calls; take clearances from these guidelines, and once a check is "Empty", move on.
-- The defaults stay the print layout (\`show = "print"\`, \`show_overlap = false\`, \`part = "all"\`): that is what gets exported.
-- A design with more than one part gets the \`part\` parameter: "all" is the print layout, every other value draws that one part alone, on z = 0 in its print orientation. \`export_design\` with \`parts: true\` then writes one file per part, so the user can print a single part again; \`params: {part: "peg"}\` on \`analyze_design\` gives the size of one part.
+- Every asm_ value draws the same module as its print value, only moved and turned into place, so the check sees the part that gets printed.
+- \`check_assembly\` answers for all pairs in one call: an overlap in mm³ and where means they collide; touching means faces meet without overlapping (the peg standing on the floor of its hole, a lid resting on a rim); apart gives the nearest gap. A moving part gets a pose parameter (an angle) that its asm_ value uses, and at most three poses in one call with \`variants\`: the print pose, one in between, and just past the end stop: \`[{label: "closed", params: {angle: 0}}, {label: "half", params: {angle: 90}}, {label: "past the stop", params: {angle: 195}}]\`. Do not sweep a pose or search for a clearance with repeated calls; take clearances from these guidelines, and once no pair overlaps, move on.
+- A part that goes onto the user's object (a clamp on a desk, a holder on a pipe, an insert in a drawer, a cap on a jar) gets a \`ref_<name>\` value: the object at its real size and place, e.g. \`ref_desk\` as a 25 mm board where the clamp grips it. \`check_assembly\` then says whether each part runs into the object, rests on it, or how much room is left. ref_ values are never exported.
+- \`render_views\` with \`assembly: true\` shows every asm_ part and ref_ object together, each in its own colour (ref_ grey). With \`section: {axis: "y", at: 0}\` it cuts them open: the \`front\` view shows the fit in profile, each part's cut faces in a lighter shade of its colour: lips in grooves, threads, pins in their holes, the gap all around.
+- \`measure_design\` with \`params: {part: "assembled"}\` gives the gap in numbers: a line across the fit, \`{through: [0, 0, 6], axis: "x"}\`, returns the solid and empty stretches along X, here socket wall, 0.2 empty, peg 10, 0.2 empty, socket wall. Measure clearances, wall thicknesses and hole sizes this way instead of estimating them from an image; one call takes up to 10 lines.
+- The default stays the print layout (\`part = "all"\`): that is what gets exported. \`export_design\` with \`parts: true\` writes the layout, every part alone and every asm_ part, one file each, so the user can print a single part again; \`params: {part: "peg"}\` on \`analyze_design\` gives the size of one part.
+- Every plain value draws one part alone, on z = 0 in its print orientation. asm_ values and "assembled" are not checked against the bed.
 
 ## Recipes for common mechanisms
 
 - **Snap-fit lid**: a lip on the lid, 1.2–1.6 mm thick, goes inside the wall with 0.2 mm clearance per side. A 0.5 mm bead with 45° flanks along the lip clicks into a 0.6 mm groove with 45° flanks in the wall, 2–3 mm below the rim. The 45° flanks print without supports and let the lid come off again.
-- **Print-in-place hinge**: knuckles alternate between the two leaves along the axis, with a 0.4 mm gap everywhere: between the knuckles, around the pin, and between each leaf and the other leaf's knuckles. Instead of a cylindrical pin, give one leaf's knuckles 45° cones that sit in cone-shaped sockets of the neighbouring knuckles; move each socket back by gap × √2 along the axis, so the gap is the same across the cone faces. Stop at 180° (opened flat): with the axis at z = r (knuckle radius), fill the lower half of every knuckle down to the bed across its full diameter (\`translate([0, -r, 0]) cube([knuckle_length, 2 * r, r])\`), and end the other leaf's plate beside that knuckle at y = ±(r + gap). The hinge still folds closed, and the knuckles get a flat base on the bed. Opening past flat swings the filled half against the other plate's end after about gap / r radians (gap 0.4, r = 3: about 8°). Check with a pose parameter: flat and half closed are "Empty", 15° past flat overlaps (that overlap is the stop). To measure the gaps between the knuckles with \`measure_design\`, run a line parallel to the axis beside the cones, about 0.5 mm inside the knuckle surface (\`{through: [0, r - 0.5, r + 0.5], axis: "x"}\`): it shows each 0.4 mm gap. A line on the axis runs through the cones and their sockets and shows the gap along the axis there, gap × √2 (0.57 mm), which is correct.
+- **Print-in-place hinge**: knuckles alternate between the two leaves along the axis, with a 0.4 mm gap everywhere: between the knuckles, around the pin, and between each leaf and the other leaf's knuckles. Instead of a cylindrical pin, give one leaf's knuckles 45° cones that sit in cone-shaped sockets of the neighbouring knuckles; move each socket back by gap × √2 along the axis, so the gap is the same across the cone faces. Stop at 180° (opened flat): with the axis at z = r (knuckle radius), fill the lower half of every knuckle down to the bed across its full diameter (\`translate([0, -r, 0]) cube([knuckle_length, 2 * r, r])\`), and end the other leaf's plate beside that knuckle at y = ±(r + gap). The hinge still folds closed, and the knuckles get a flat base on the bed. Opening past flat swings the filled half against the other plate's end after about gap / r radians (gap 0.4, r = 3: about 8°). Check with a pose parameter that turns one leaf's asm_ value and \`check_assembly\` with \`variants\`: flat and half closed show no overlap, 15° past flat overlaps (that overlap is the stop). To measure the gaps between the knuckles with \`measure_design\`, run a line parallel to the axis beside the cones, about 0.5 mm inside the knuckle surface (\`{through: [0, r - 0.5, r + 0.5], axis: "x"}\`): it shows each 0.4 mm gap. A line on the axis runs through the cones and their sockets and shows the gap along the axis there, gap × √2 (0.57 mm), which is correct.
 - **Enclosure for a circuit board**: standoffs at the mounting holes (M2.5 self-tapping: 2.1 mm hole in a 5–6 mm standoff). Connectors stick out 1–2 mm past the board edge, so plan how the board goes in: tilted, connectors first, or with cut-outs that reach the rim as open slots. Make openings 0.5 mm larger than the connector on each side.
 
 ## Common mistakes to check for in the images

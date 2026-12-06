@@ -9,6 +9,7 @@ import { designSlug, versionLabel } from "../workspace/paths.js";
 import { isEmptyModel, printerArg } from "./analyze.js";
 import { designName, externalNote, validationData } from "./designs.js";
 import { describeGeometry, selectPrinters } from "./geometry.js";
+import { isAsm, isRef, partGroups } from "./parts.js";
 import { duration, paramsArg, result, safe, type ToolEnv, WRITE_IDEMPOTENT } from "./util.js";
 
 const kB = (bytes: number) =>
@@ -18,31 +19,49 @@ const kB = (bytes: number) =>
 
 export const HANDOFF = `Next step: this file is the model, not a print job. A slicer (Bambu Studio, OrcaSlicer, PrusaSlicer) turns it into one; a printer MCP server that slices can take the path as it is. Start a print only after the user asked for it in this conversation.`;
 
-/** Values of the `part` parameter that show several parts at once rather than one part. */
-const LAYOUT_VALUES = new Set(["all", "print", "layout", "assembled", "assembly"]);
-
 const NO_PARTS =
-  'For `parts: true` the design needs a string parameter `part` with a Customizer list of its parts, e.g. `part = "all"; // [all, box, lid]`, where "all" is the print layout and every other value draws that one part alone, on z = 0 in its print orientation. Add it with update_design, or export without `parts`.';
+  'For `parts` the design needs a string parameter `part` with a Customizer list of its parts, e.g. `part = "all"; // [all, box, lid, asm_box, asm_lid]`, where "all" is the print plate, every plain value draws that one part alone on z = 0 in its print orientation, and asm_<name> draws it in its position of use. Add it with update_design, or export without `parts`.';
 
 /** At most this many parts per export: each is a full render, and a file can list any number of values. */
 export const MAX_PARTS = 20;
 
-/** The values of the design's `part` parameter that each stand for one part. */
-export function partValues(parameters: DesignParameter[]): string[] {
-  const part = parameters.find((p) => p.name === "part");
-  if (part?.type !== "string") throw new UserError(NO_PARTS);
-  const values = (part.options ?? [])
-    .map((o) => o.value)
-    .filter((v): v is string => typeof v === "string" && !LAYOUT_VALUES.has(v.toLowerCase()));
-  if (values.length === 0) throw new UserError(NO_PARTS);
-  const unique = [...new Set(values)];
-  if (unique.length > MAX_PARTS) {
+/**
+ * The values `parts` exports, in order: for `true` the print plate, every print part and every
+ * asm_ part; for a list, the values it names. ref_ values draw the user's object and are never
+ * exported.
+ */
+export function partValues(parameters: DesignParameter[], wanted: true | string[] = true): string[] {
+  const groups = partGroups(parameters);
+  if (!groups) throw new UserError(NO_PARTS);
+  let values: string[];
+  if (wanted === true) {
+    values = [...(groups.plate ? [groups.plate] : []), ...groups.print, ...groups.asm];
+    if (groups.print.length + groups.asm.length === 0) throw new UserError(NO_PARTS);
+  } else {
+    values = [...new Set(wanted)];
+    for (const v of values) {
+      if (!groups.all.includes(v)) {
+        throw new UserError(
+          `"${v}" is not a value of the \`part\` parameter. Its values: ${groups.all.join(", ")}.`,
+        );
+      }
+      if (isRef(v)) {
+        throw new UserError(
+          `"${v}" draws the user's object (a ref_ value) and is never exported. Leave it out of \`parts\`.`,
+        );
+      }
+    }
+  }
+  if (values.length > MAX_PARTS) {
     throw new UserError(
-      `The \`part\` parameter lists ${unique.length} parts; \`parts: true\` exports at most ${MAX_PARTS} at once. Export single parts with \`params\` {"part": "<value>"} instead.`,
+      `The \`part\` parameter lists ${values.length} parts; \`parts\` exports at most ${MAX_PARTS} at once. Name the ones to export in \`parts\`.`,
     );
   }
-  return unique;
+  return values;
 }
+
+const POSITION_OF_USE =
+  "Position of use: an asm_ value draws the part where it sits when assembled, not in its print orientation, so it is not checked against the bed. Print the part from its plain value or the plate.";
 
 export function registerExportTools(env: ToolEnv) {
   const { server, config } = env;
@@ -52,35 +71,44 @@ export function registerExportTools(env: ToolEnv) {
     {
       title: "Export a design",
       description:
-        "OpenSCAD: renders the final geometry of a design and writes it to the design's exports folder as 3MF (default) or binary STL. Returns the absolute file path, the size and bounding box in mm, the volume, the fit per configured printer, the checks on the written mesh (closed solid, holes, inside-out faces, edges shared by 4 or more faces), bed contact and the print orientation stated in the code. The file name carries the version, so earlier exports stay. `params` exports a variant without changing the design. `parts: true` writes one file per part instead: one for every value of the design's string parameter `part` except all, print, layout, assembled and assembly, each rendered with only that value set, with its own size, fit and checks. This server does not slice or print.",
+        "OpenSCAD: renders the final geometry of a design and writes it to the design's exports folder as 3MF (default) or binary STL. Returns the absolute file path, the size and bounding box in mm, the volume, the fit per configured printer, the checks on the written mesh (closed solid, holes, inside-out faces, edges shared by 4 or more faces), bed contact and the print orientation stated in the code. The file name carries the version, so earlier exports stay, and the value of `part` when that is set; other overrides add a short hash, or `file_name`. `params` exports a variant without changing the design. `parts` writes one file per value of the design's string parameter `part` instead, each with its own size, fit and checks: `true` exports the print plate (all, print or layout), every part value and every asm_ value (a part in its position of use, not checked against the bed); a list exports the values it names. ref_ values (the user's object) and assembled/assembly are never exported. This server does not slice or print.",
       inputSchema: z.object({
         name: designName,
         format: z.enum(["3mf", "stl"]).optional().describe('Default "3mf".'),
         printer: printerArg,
         params: paramsArg,
         parts: z
-          .boolean()
+          .union([z.literal(true), z.array(z.string().min(1).max(60)).min(1).max(MAX_PARTS)])
           .optional()
           .describe(
-            'true: one file per value of the `part` parameter (e.g. "box" and "lid"), not the print layout.',
+            'true: one file for the plate, each part and each asm_ part; or a list of `part` values, e.g. ["box", "lid"].',
           ),
+        file_name: z
+          .string()
+          .min(1)
+          .max(60)
+          .optional()
+          .describe('Suffix for the file name instead of the hash of the overrides, e.g. "tall".'),
       }),
       annotations: WRITE_IDEMPOTENT,
     },
-    safe(async ({ name, format, printer, params, parts }, ctx) => {
+    safe(async ({ name, format, printer, params, parts, file_name }, ctx) => {
       const design = await readDesign(config, name);
       const printers = selectPrinters(config.printers, printer);
       const { bin } = await env.openscad();
       const fmt = format ?? "3mf";
       const overrides = Object.keys(params ?? {});
-      // A variant gets its own file name, derived from its values.
-      const variant = overrides.length
-        ? `-${createHash("sha256").update(JSON.stringify(params)).digest("hex").slice(0, 6)}`
-        : "";
-      const fileName = (suffix: string) =>
+      const { part: _part, ...rest } = params ?? {};
+      // A variant gets its own file name: the part it draws, and a hash of the other values or the suffix asked for.
+      const variant = file_name
+        ? `-${designSlug(file_name)}`
+        : Object.keys(rest).length
+          ? `-${createHash("sha256").update(JSON.stringify(rest)).digest("hex").slice(0, 6)}`
+          : "";
+      const fileName = (value: string | undefined) =>
         path.join(
           design.paths.exports,
-          `${design.paths.slug}-v${versionLabel(design.meta.version)}${variant}${suffix}.${fmt}`,
+          `${design.paths.slug}-v${versionLabel(design.meta.version)}${variant}${value ? `-${designSlug(value) || "part"}` : ""}.${fmt}`,
         );
       const note = overrides.length
         ? `Exported with parameter overrides: ${overrides.join(", ")}.`
@@ -88,16 +116,14 @@ export function registerExportTools(env: ToolEnv) {
 
       if (parts) {
         if (params && "part" in params) {
-          throw new UserError(
-            "`parts: true` sets `part` for every part itself; leave `part` out of `params`.",
-          );
+          throw new UserError("`parts` sets `part` for every part itself; leave `part` out of `params`.");
         }
-        const values = partValues(await readParameters(bin, design, config, ctx.mcpReq.signal));
+        const values = partValues(await readParameters(bin, design, config, ctx.mcpReq.signal), parts);
         const builds = await Promise.all(
           values.map(async (value) => ({
             value,
             built: await buildModel(bin, design, config, {
-              out: fileName(`-${designSlug(value)}`),
+              out: fileName(value),
               format: fmt,
               params: { ...params, part: value },
               title: `${design.paths.slug} ${value}`,
@@ -109,14 +135,23 @@ export function registerExportTools(env: ToolEnv) {
         const data: Record<string, unknown>[] = [];
         for (const { value, built } of builds) {
           if (built.file && built.geometry) {
-            const geo = describeGeometry(built.geometry, printers, design.code);
+            const asm = isAsm(value);
+            const geo = describeGeometry(built.geometry, printers, design.code, { skipBed: asm });
             lines.push(
               `Part "${value}": ${built.file} (${kB(built.bytes ?? 0)}, rendered in ${duration(built.report.durationMs)})`,
+              ...(asm ? [`  ${POSITION_OF_USE}`] : []),
               ...geo.lines.map((l) => `  ${l}`),
             );
             if (!built.report.ok || built.report.warnings.length)
               lines.push(`  ${formatValidation(built.report)}`);
-            data.push({ part: value, exported: true, path: built.file, bytes: built.bytes, ...geo.data });
+            data.push({
+              part: value,
+              exported: true,
+              path: built.file,
+              bytes: built.bytes,
+              ...(asm ? { position_of_use: true } : {}),
+              ...geo.data,
+            });
           } else {
             const empty = isEmptyModel(built.report);
             lines.push(
@@ -157,7 +192,14 @@ export function registerExportTools(env: ToolEnv) {
         );
       }
 
-      const out = fileName("");
+      const part = typeof params?.part === "string" ? params.part : undefined;
+      if (part && isRef(part)) {
+        throw new UserError(
+          `part = "${part}" draws the user's object (a ref_ value), which is never exported.`,
+        );
+      }
+      const asm = part !== undefined && isAsm(part);
+      const out = fileName(part);
       const built = await buildModel(bin, design, config, {
         out,
         format: fmt,
@@ -183,12 +225,13 @@ export function registerExportTools(env: ToolEnv) {
           },
         );
       }
-      const geo = describeGeometry(built.geometry, printers, design.code);
+      const geo = describeGeometry(built.geometry, printers, design.code, { skipBed: asm });
       return result(
         [
           `Exported "${design.paths.slug}" version ${design.meta.version} as ${fmt.toUpperCase()} (${kB(built.bytes ?? 0)}, rendered in ${duration(built.report.durationMs)}):`,
           built.file,
           note,
+          asm ? POSITION_OF_USE : undefined,
           externalNote(design.external),
           ...geo.lines,
           formatValidation(built.report),
