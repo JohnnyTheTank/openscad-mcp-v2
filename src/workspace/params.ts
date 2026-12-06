@@ -8,6 +8,47 @@ export interface ParameterChange {
   to: string;
 }
 
+/** A slider range in the comment after a value, widened or refined so the new value lies on it. */
+export interface RangeChange {
+  name: string;
+  from: string;
+  to: string;
+}
+
+const NUM = String.raw`-?(?:\d+\.?\d*|\.\d+)`;
+/** The Customizer's slider: `// [min:max]` or `// [min:step:max]` right after the value. */
+const SLIDER = new RegExp(
+  String.raw`^([ \t]*\/\/[ \t]*)\[[ \t]*(${NUM})[ \t]*:[ \t]*(${NUM})[ \t]*(?::[ \t]*(${NUM})[ \t]*)?\]`,
+);
+
+const decimals = (v: number) => (String(v).split(".")[1] ?? "").length;
+const clean = (v: number) => Number(v.toFixed(10));
+const onStep = (offset: number, step: number) => {
+  const k = offset / step;
+  return Math.abs(k - Math.round(k)) < 1e-6;
+};
+
+/**
+ * The slider text that lets the Customizer select `value`: the range widened to include it, and a
+ * finer step (0.1, 0.01 …, from the decimals of the value and the range) when it falls between two
+ * steps. Undefined when the slider already reaches the value. A two-number range has a step of 1.
+ */
+export function fitSlider(
+  min: number,
+  step: number | undefined,
+  max: number,
+  value: number,
+): string | undefined {
+  const lo = Math.min(min, value);
+  const hi = Math.max(max, value);
+  const s = step ?? 1;
+  const fits = (st: number) => onStep(value - lo, st) && onStep(min - lo, st);
+  if (lo === min && hi === max && fits(s)) return undefined;
+  if (fits(s)) return step === undefined ? `[${lo}:${hi}]` : `[${lo}:${step}:${hi}]`;
+  const finer = clean(10 ** -Math.max(decimals(value), decimals(min), decimals(s), 1));
+  return `[${lo}:${finer}:${hi}]`;
+}
+
 /** Index of the `;` that ends the value starting at `from`, skipping strings and brackets. */
 function valueEnd(code: string, from: number): number {
   let depth = 0;
@@ -28,17 +69,19 @@ function valueEnd(code: string, from: number): number {
 
 /**
  * Replaces the value of top-level assignments `name = value;` that stand before the first module
- * or function: the place where OpenSCAD's Customizer looks for parameters. Everything else,
- * including the comment after the value, stays as it is.
+ * or function: the place where OpenSCAD's Customizer looks for parameters. A number whose slider
+ * comment (`// [min:step:max]`) does not reach it gets that range fitted (`fitSlider`); everything
+ * else stays as it is.
  */
 export function rewriteParameters(
   code: string,
   values: Record<string, ParamValue>,
-): { code: string; changes: ParameterChange[] } {
+): { code: string; changes: ParameterChange[]; ranges: RangeChange[] } {
   const firstDefinition = /^[ \t]*(module|function)\b/m.exec(code);
   const head = firstDefinition ? firstDefinition.index : code.length;
   const edits: { start: number; end: number; text: string }[] = [];
   const changes: ParameterChange[] = [];
+  const ranges: RangeChange[] = [];
   for (const [name, value] of Object.entries(values)) {
     const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const re = new RegExp(`^${escaped}[ \\t]*=[ \\t]*`, "gm");
@@ -61,11 +104,24 @@ export function rewriteParameters(
       edits.push({ start, end, text: to });
       changes.push({ name, from, to });
     }
+    // A number off its slider: widen the range or refine the step, so the Customizer can show it.
+    const slider = typeof value === "number" ? SLIDER.exec(code.slice(end + 1)) : null;
+    if (slider && typeof value === "number") {
+      const [whole, lead, a, b, c] = slider;
+      const [min, step, max] =
+        c === undefined ? [Number(a), undefined, Number(b)] : [Number(a), Number(b), Number(c)];
+      const fitted = fitSlider(min, step, max, value);
+      if (fitted) {
+        const at = end + 1 + lead!.length;
+        edits.push({ start: at, end: end + 1 + whole.length, text: fitted });
+        ranges.push({ name, from: whole.slice(lead!.length), to: fitted });
+      }
+    }
   }
   let out = code;
   for (const e of edits.sort((a, b) => b.start - a.start))
     out = out.slice(0, e.start) + e.text + out.slice(e.end);
-  return { code: out, changes };
+  return { code: out, changes, ranges };
 }
 
 /**

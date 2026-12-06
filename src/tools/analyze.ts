@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import * as z from "zod/v4";
 import { UserError } from "../errors.js";
+import { compareOrientations, type OrientationResult } from "../mesh/orient.js";
 import { FIRST_LAYER_MM, findOverhangs, type OverhangReport, STEP_MM } from "../mesh/overhang.js";
 import type { Params } from "../openscad/args.js";
 import {
@@ -187,6 +188,47 @@ function overhangData(report: OverhangReport): Record<string, unknown> {
   };
 }
 
+/** Overhang area at least this much smaller (mm², and share) makes another orientation worth naming. */
+const BETTER_MM2 = 1;
+const BETTER_SHARE = 0.1;
+
+/** The six orientations as a table, and the one to use when it beats the orientation as written. */
+export function formatOrientations(results: OrientationResult[]): {
+  lines: string[];
+  data: Record<string, unknown>;
+} {
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const asWritten = results.find((r) => r.id === "as-written")!;
+  const best = results[0]!;
+  const gain = asWritten.overhangs.totalArea - best.overhangs.totalArea;
+  const better =
+    best.id !== asWritten.id && gain >= BETTER_MM2 && gain >= BETTER_SHARE * asWritten.overhangs.totalArea;
+  const lines = [
+    "Print orientations (the rendered mesh turned so each side lies on the bed; overhangs as above, without small ledges; bed contact is the area lying flat on the bed), least overhang first:",
+    ...results.map(
+      (r) =>
+        `- ${r.label}${r.id === "as-written" ? "" : `, rotate([${r.rotate.join(", ")}])`}: overhangs ${mm(r.overhangs.totalArea)} mm² in ${r.overhangs.regions.length} region${r.overhangs.regions.length === 1 ? "" : "s"}, bed contact ${mm(r.bedArea)} mm², ${r.size.map(mm).join(" × ")} mm`,
+    ),
+    better
+      ? `Least overhang: ${best.label}. To print it that way, wrap the model in rotate([${best.rotate.join(", ")}]) and move it back onto z = 0, or turn it in the slicer. Whether that suits the part depends on more than overhangs: layer lines run across the forces in some orientations, and visible faces print best facing up.`
+      : "The orientation as written has the least overhang, or within 10 % of it.",
+  ];
+  return {
+    lines,
+    data: {
+      orientations: results.map((r) => ({
+        id: r.id,
+        rotate: r.rotate,
+        overhang_area_mm2: r2(r.overhangs.totalArea),
+        overhang_regions: r.overhangs.regions.length,
+        bed_contact_mm2: r2(r.bedArea),
+        size: r.size.map(r2),
+      })),
+      best_orientation: better ? best.id : "as-written",
+    },
+  };
+}
+
 export function registerAnalyzeTools(env: ToolEnv) {
   const { server, config } = env;
 
@@ -204,7 +246,7 @@ export function registerAnalyzeTools(env: ToolEnv) {
     {
       title: "Analyze a design",
       description:
-        "OpenSCAD: renders the final geometry of a design and reports its size and bounding box in mm, volume in mm³, facet count, the checks on the rendered mesh (closed solid; holes, faces turned inside out, edges shared by 4 or more faces where solids touch along an edge only; separate bodies), whether the part sits on z = 0 (not checked when `part` is an asm_ or ref_ value, drawn in its position of use), whether it fits the build volume of each configured printer (also turned 90° around Z), and its overhangs: regions of faces more than 45° from vertical that point down and are not on the bed, with area, position, narrowest width and body; ledges narrower than 0.2 mm or within 0.3 mm of the bed (stairs of a stepped chamfer) are counted apart. Writes no file. `params` analyzes a variant without changing the design; a variant without geometry (for example an intersection of two parts that do not touch) is reported as empty, not as an error; one whose bodies have no volume (parts that only touch, at any height or angle) as touching, with the contact area; bodies with volume as overlap, with their volume. `variants` analyzes up to 4 variants in one call (each a full render, `params` applies to all of them), with size, mesh checks, volume, bed contact, empty and touching per variant, without printer fit and overhangs.",
+        "OpenSCAD: renders the final geometry of a design and reports its size and bounding box in mm, volume in mm³, facet count, the checks on the rendered mesh (closed solid; holes, faces turned inside out, edges shared by 4 or more faces where solids touch along an edge only; separate bodies), whether the part sits on z = 0 (not checked when `part` is an asm_ or ref_ value, drawn in its position of use), whether it fits the build volume of each configured printer (also turned 90° around Z), and its overhangs: regions of faces more than 45° from vertical that point down and are not on the bed, with area, position, narrowest width and body; ledges narrower than 0.2 mm or within 0.3 mm of the bed (stairs of a stepped chamfer) are counted apart. Writes no file. `params` analyzes a variant without changing the design; a variant without geometry (for example an intersection of two parts that do not touch) is reported as empty, not as an error; one whose bodies have no volume (parts that only touch, at any height or angle) as touching, with the contact area; bodies with volume as overlap, with their volume. `variants` analyzes up to 4 variants in one call (each a full render, `params` applies to all of them), with size, mesh checks, volume, bed contact, empty and touching per variant, without printer fit and overhangs. `orientations: true` adds the six orientations with each side of the model on the bed, turned in memory from the same render: overhang area and regions, area lying flat on the bed and size in each, least overhang first, with the rotate() that gives it.",
       inputSchema: z.object({
         name: designName,
         printer: printerArg,
@@ -222,10 +264,14 @@ export function registerAnalyzeTools(env: ToolEnv) {
           .describe(
             'Several variants in one call, e.g. overlap checks in different poses: [{label: "closed", params: {show_overlap: true, angle: 0}}, {label: "past the stop", params: {show_overlap: true, angle: 195}}].',
           ),
+        orientations: z
+          .boolean()
+          .optional()
+          .describe("Compare the six orientations with each side on the bed. Not with `variants`."),
       }),
       annotations: READ,
     },
-    safe(async ({ name, printer, params, variants }, ctx) => {
+    safe(async ({ name, printer, params, variants, orientations }, ctx) => {
       const design = await readDesign(config, name);
       const { bin } = await env.openscad();
       const signal = ctx.mcpReq.signal;
@@ -234,6 +280,9 @@ export function registerAnalyzeTools(env: ToolEnv) {
         if (variants) {
           if (printer !== undefined) {
             throw new UserError("`printer` applies to a single analysis; leave it out with `variants`.");
+          }
+          if (orientations) {
+            throw new UserError("`orientations` applies to a single analysis; leave it out with `variants`.");
           }
           const runs = await inBatches(
             variants.map((v, i) => ({ ...v, i })),
@@ -297,6 +346,7 @@ export function registerAnalyzeTools(env: ToolEnv) {
         // A face has no overhangs worth listing, and a huge mesh was not read into memory.
         let overhangLines: string[] = [];
         let overhangs: Record<string, unknown> | undefined;
+        let turned: { lines: string[]; data: Record<string, unknown> } | undefined;
         const check = built.geometry.check;
         if (!contact?.touchingOnly && built.mesh && check) {
           const solids = check.bodies.filter((b) => !b.sheet).length;
@@ -307,6 +357,14 @@ export function registerAnalyzeTools(env: ToolEnv) {
           if (solids < 2) for (const r of report.regions) delete r.body;
           overhangLines = formatOverhangs(report, printOrientation(design.code));
           overhangs = overhangData(report);
+          if (orientations) turned = formatOrientations(compareOrientations(built.mesh));
+        }
+        if (orientations && !turned) {
+          overhangLines.push(
+            contact?.touchingOnly
+              ? "Print orientations: not compared, the result has no volume."
+              : "Print orientations: not compared, the mesh was too large to read.",
+          );
         }
         return result(
           [
@@ -316,6 +374,7 @@ export function registerAnalyzeTools(env: ToolEnv) {
             ...(contact?.lines ?? []),
             ...geo.lines,
             ...overhangLines,
+            ...(turned?.lines ?? []),
             formatValidation(built.report),
           ]
             .filter(Boolean)
@@ -325,6 +384,7 @@ export function registerAnalyzeTools(env: ToolEnv) {
             version: design.meta.version,
             ...geo.data,
             ...(overhangs ? { overhangs } : {}),
+            ...(turned?.data ?? {}),
             ...(contact?.data ?? {}),
             ...validationData(built.report),
           },

@@ -9,8 +9,8 @@ import { rewriteParameters } from "../workspace/params.js";
 import { checkDesign, designName, externalNote, previewViewsArg } from "./designs.js";
 import { paramsArg, READ, result, safe, type ToolEnv, WRITE } from "./util.js";
 
-/** Checks a new value against what the parameter is. Returns a note for values outside the slider range. */
-function checkValue(p: DesignParameter, value: ParamValue): string | undefined {
+/** Checks a new value against what the parameter is. A number off its slider is fitted by rewriteParameters. */
+function checkValue(p: DesignParameter, value: ParamValue): void {
   const expected = Array.isArray(p.initial) ? "list" : p.type;
   const got = Array.isArray(value) ? "list" : typeof value;
   if (expected !== got) {
@@ -21,13 +21,6 @@ function checkValue(p: DesignParameter, value: ParamValue): string | undefined {
       `Parameter "${p.name}" only allows ${p.options.map((o) => JSON.stringify(o.value)).join(", ")}. For another value change the code with update_design.`,
     );
   }
-  if (
-    typeof value === "number" &&
-    ((p.min !== undefined && value < p.min) || (p.max !== undefined && value > p.max))
-  ) {
-    return `${p.name} = ${value} is outside the range ${p.min ?? "…"} … ${p.max ?? "…"} the code gives for it.`;
-  }
-  return undefined;
 }
 
 export function registerVersionTools(env: ToolEnv) {
@@ -104,7 +97,7 @@ export function registerVersionTools(env: ToolEnv) {
     {
       title: "Set parameters",
       description:
-        "OpenSCAD: changes the default values of a design's parameters in the file (the plain assignments at the top that OpenSCAD's Customizer also offers) and saves the result as a new version. Only the values change; code and comments stay as they are. Called without `params` it lists the parameters with type, current value, range and description.",
+        "OpenSCAD: changes the default values of a design's parameters in the file (the plain assignments at the top that OpenSCAD's Customizer also offers) and saves the result as a new version. Only the values change, and the slider range in the comment after a number when it does not reach the new value (the range widened, or a finer step such as 0.1 when the value falls between two steps); all other code and comments stay as they are. Called without `params` it lists the parameters with type, current value, range and description.",
       inputSchema: z.object({
         name: designName,
         params: paramsArg,
@@ -132,7 +125,6 @@ export function registerVersionTools(env: ToolEnv) {
           },
         );
       }
-      const notes: string[] = [];
       for (const [key, value] of Object.entries(params)) {
         const p = known.find((k) => k.name === key);
         if (!p) {
@@ -140,14 +132,19 @@ export function registerVersionTools(env: ToolEnv) {
             `"${key}" is not a parameter of "${design.paths.slug}". ${listing.join("\n")}\nOther values are changed with update_design.`,
           );
         }
-        const note = checkValue(p, value);
-        if (note) notes.push(note);
+        checkValue(p, value);
       }
       const rewritten = rewriteParameters(design.code, params);
-      if (rewritten.changes.length === 0) {
+      if (rewritten.changes.length === 0 && rewritten.ranges.length === 0) {
         throw new UserError("The parameters already have these values. Nothing was changed.");
       }
-      const summary = rewritten.changes.map((c) => `${c.name}: ${c.from} → ${c.to}`).join(", ");
+      const summary =
+        rewritten.changes.map((c) => `${c.name}: ${c.from} → ${c.to}`).join(", ") ||
+        rewritten.ranges.map((r) => `${r.name} slider ${r.from} → ${r.to}`).join(", ");
+      const notes = rewritten.ranges.map(
+        (r) =>
+          `the slider of ${r.name} did not reach the new value, so its range comment changed from ${r.from} to ${r.to}.`,
+      );
       const saved = await saveDesign(config, {
         name,
         source: "set-parameters",
@@ -164,7 +161,13 @@ export function registerVersionTools(env: ToolEnv) {
         ]
           .filter(Boolean)
           .join("\n"),
-        { name: saved.paths.slug, version: saved.saved.version, changes: rewritten.changes, ...checked.data },
+        {
+          name: saved.paths.slug,
+          version: saved.saved.version,
+          changes: rewritten.changes,
+          ...(rewritten.ranges.length ? { ranges: rewritten.ranges } : {}),
+          ...checked.data,
+        },
         checked.images,
       );
     }),

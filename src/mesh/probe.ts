@@ -20,7 +20,7 @@ export interface Segment {
   to: number;
 }
 
-const AXES: Record<Axis, [number, number, number]> = {
+export const AXES: Record<Axis, [number, number, number]> = {
   // [axis, u, v] with (u, v, axis) cyclic, so the projected orientation is the normal's sign.
   x: [0, 1, 2],
   y: [1, 2, 0],
@@ -31,17 +31,30 @@ const JITTER_V = 0.7654321e-5;
 /** Crossings closer than this (mm) are one place. */
 const SAME = 1e-6;
 
+/** The line's position across its axis, moved off edges and vertices; candidate lookups use it too. */
+export function jittered(through: Vec3, axis: Axis): [number, number] {
+  const [, u, v] = AXES[axis];
+  return [through[u]! + JITTER_U, through[v]! + JITTER_V];
+}
+
 /**
  * The solid and empty stretches of the line through `through` along `axis`, from the first
- * surface it crosses to the last. Empty when the line misses the model.
+ * surface it crosses to the last. Empty when the line misses the model. `candidates` limits the
+ * triangles tested to those that can be hit (a grid lookup, src/mesh/thickness.ts).
  */
-export function lineSegments(mesh: Mesh, through: Vec3, axis: Axis): Segment[] {
+export function lineSegments(
+  mesh: Mesh,
+  through: Vec3,
+  axis: Axis,
+  candidates?: ArrayLike<number>,
+): Segment[] {
   const [a, u, v] = AXES[axis];
-  const pu = through[u]! + JITTER_U;
-  const pv = through[v]! + JITTER_V;
+  const [pu, pv] = jittered(through, axis);
   const t = mesh.triangles;
   const hits: { at: number; delta: number }[] = [];
-  for (let i = 0; i < mesh.count; i++) {
+  const n = candidates ? candidates.length : mesh.count;
+  for (let k = 0; k < n; k++) {
+    const i = candidates ? candidates[k]! : k;
     const o = i * 9;
     const au = t[o + u]!;
     const av = t[o + v]!;

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { parseSummary } from "../../src/openscad/engine.js";
 import { parsePrinters } from "../../src/printers.js";
 import { describeGeometry, printOrientation, selectPrinters } from "../../src/tools/geometry.js";
-import { rewriteParameters } from "../../src/workspace/params.js";
+import { fitSlider, rewriteParameters } from "../../src/workspace/params.js";
 
 const CODE = `// Holder
 // === MAIN PARAMETERS ===
@@ -38,6 +38,23 @@ describe("rewriteParameters", () => {
     expect(r.code).toContain('label = "say \\"hi\\"; ok"; // text with a semicolon');
     expect(r.code).toContain("plate = [90, 6];");
     expect(r.changes[0]).toEqual({ name: "label", from: '"A;B"', to: '"say \\"hi\\"; ok"' });
+  });
+
+  it("fits the slider comment when it does not reach the new value", () => {
+    // 2.5 lies between the 0.2 steps from 1.6 (the benchmark's pi4-case wall).
+    const code = "wall = 2; // [1.6:0.2:3]\nh = 4; // [1:10]\nd = 1.5; // [0:0.5:5]\n";
+    const r = rewriteParameters(code, { wall: 2.5, h: 12, d: 2 });
+    expect(r.code).toBe("wall = 2.5; // [1.6:0.1:3]\nh = 12; // [1:12]\nd = 2; // [0:0.5:5]\n");
+    expect(r.ranges).toEqual([
+      { name: "wall", from: "[1.6:0.2:3]", to: "[1.6:0.1:3]" },
+      { name: "h", from: "[1:10]", to: "[1:12]" },
+    ]);
+    // A two-number range has a step of 1 in OpenSCAD: a decimal value needs a step.
+    expect(fitSlider(0, undefined, 10, 2.5)).toBe("[0:0.1:10]");
+    expect(fitSlider(1, 0.5, 5, 0.25)).toBe("[0.25:0.01:5]");
+    expect(fitSlider(0, 0.2, 3, 0.4)).toBeUndefined();
+    expect(CODE).toContain("// [15:0.5:50]");
+    expect(rewriteParameters(CODE, { handle_diameter: 32.5 }).ranges).toEqual([]);
   });
 
   it("reports no change for equal values", () => {

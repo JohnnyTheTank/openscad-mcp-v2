@@ -102,7 +102,7 @@ export function boxGap(a: { min: number[]; max: number[] }, b: { min: number[]; 
 }
 
 /** A uniform grid over the triangles of a mesh, for queries near a point. */
-class TriangleGrid {
+export class TriangleGrid {
   readonly box: { min: Vec3; max: Vec3 };
   readonly h: number;
   private readonly cells = new Map<number, number[]>();
