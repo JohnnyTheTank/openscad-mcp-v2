@@ -7,6 +7,7 @@ Local MCP server for OpenSCAD on `@modelcontextprotocol/server` v2, Zod 4 (`impo
 - `npm run typecheck`, `npm run lint`, `npm run format`, `npm run build`, `npm run bundle` (the .mcpb)
 - `npx tsx scripts/call.ts <tool> '<json>' [--images <dir>]` — call one tool in-process with the real OpenSCAD (`--list` shows the tools).
 - `npx tsx src/index.ts --check` — the `check_setup` report without an MCP client, exit code 1 on problems (`src/cli.ts`; the README's setup prompt relies on it).
+- `npx tsx src/index.ts --install-bosl2 [--yes]` — clones BOSL2 into OpenSCAD's user library folder after a yes on the terminal (`src/openscad/install.ts`). CLI only on purpose: an MCP tool would write outside the workspace. The install hints of `check_setup` live in the same file.
 - `npm run bench -- [--tasks a,b] [--runs 3] [--judge] [--compare bench/baselines/<file>.json]` — Claude solves `bench/tasks.ts` through the server, by default via `claude -p` on the user's subscription (`--driver api` needs `ANTHROPIC_API_KEY`); runs take long and use quota, ask before running them. Changes to INSTRUCTIONS, guidelines or tool descriptions are measured against a baseline (the newest file in `bench/baselines/`; reports compare a task only within the same task version); keep a change only if it helps or fixes something. The benchmark is dev tooling: the server itself still calls no language model, `@anthropic-ai/sdk` stays a devDependency.
 
 ## Rules

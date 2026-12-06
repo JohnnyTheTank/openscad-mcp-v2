@@ -3,7 +3,8 @@ import * as z from "zod/v4";
 import type { Config } from "../config.js";
 import { AUTORELOAD_MENU, type GuiSystem, readAutoReload } from "../openscad/gui.js";
 import { getInfo } from "../openscad/info.js";
-import { INSTALL_HINT, locateOpenScad } from "../openscad/locate.js";
+import { bosl2Hint, installHint, oldOpenScadHint } from "../openscad/install.js";
+import { locateOpenScad, type OpenScadLocation } from "../openscad/locate.js";
 import { ensureWorkspace, listDesignNames } from "../workspace/designs.js";
 import { READ, result, safe, type ToolEnv } from "./util.js";
 
@@ -22,20 +23,23 @@ export async function runSetupCheck(
 ): Promise<SetupReport> {
   const problems: string[] = [];
   const lines: string[] = [];
+  /** Optional additions, not problems. */
+  const hints: string[] = [];
+  const platform = guiSystem?.platform ?? process.platform;
   const data: Record<string, unknown> = { server_version: config.version };
 
-  let bin: string | undefined;
+  let location: OpenScadLocation | undefined;
   try {
-    const location = await locateOpenScad(config.openscadPath);
-    if (location) {
-      bin = location.bin;
+    location = await locateOpenScad(config.openscadPath);
+    if (location)
       data.openscad = { path: location.bin, found_via: location.source, app_bundle: location.appBundle };
-    } else problems.push(INSTALL_HINT);
+    else problems.push(installHint(platform));
   } catch (e) {
     problems.push((e as Error).message);
   }
 
-  if (bin) {
+  if (location) {
+    const { bin } = location;
     const info = await getInfo(bin, signal);
     data.openscad = {
       ...(data.openscad as object),
@@ -50,12 +54,15 @@ export async function runSetupCheck(
     );
     if (!info.version)
       problems.push(`"${bin}" did not answer --info like OpenSCAD does. Check OPENSCAD_PATH.`);
+    else if (!info.manifold) problems.push(oldOpenScadHint(platform, location, info.version));
     lines.push(
       info.libraries.length
         ? `Libraries: ${info.libraries.map((l) => (l.usage ? `${l.name} (${l.usage})` : l.name)).join("; ")}.`
         : "Libraries: none found.",
     );
     if (info.userLibraryPath) lines.push(`Install more libraries into ${info.userLibraryPath}.`);
+    if (info.version && !info.libraries.some((l) => l.name === "BOSL2" && l.usage))
+      hints.push(bosl2Hint(info.userLibraryPath ?? info.libraryPaths[0]));
   }
 
   try {
@@ -89,10 +96,12 @@ export async function runSetupCheck(
 
   data.ok = problems.length === 0;
   data.problems = problems;
+  data.hints = hints;
   const head = problems.length
     ? `Setup has ${problems.length} problem(s):\n${problems.map((p) => `- ${p}`).join("\n")}`
     : "Setup is complete.";
-  return { ok: problems.length === 0, text: [head, ...lines].join("\n"), data };
+  const optional = hints.map((h) => `Optional: ${h}`);
+  return { ok: problems.length === 0, text: [head, ...lines, ...optional].join("\n"), data };
 }
 
 export function registerSetupTools(env: ToolEnv) {
