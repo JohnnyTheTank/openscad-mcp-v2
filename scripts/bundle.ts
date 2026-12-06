@@ -5,7 +5,8 @@
  *
  * The folder build/mcpb/ is what goes into the bundle: manifest.json, icon.png, a minimal
  * package.json (ES module type and the version the server reports) and dist/index.js with every
- * dependency inlined (tsup.bundle.config.ts), so the bundle needs no node_modules.
+ * dependency inlined (tsup.bundle.config.ts), so the bundle needs no node_modules, and dist/viewer.html,
+ * the 3D viewer of show_model with three.js inlined (scripts/build-viewer.ts).
  */
 import { execFileSync } from "node:child_process";
 import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -29,6 +30,7 @@ if (manifest.version !== pkg.version) {
 
 await rm(stage, { recursive: true, force: true });
 run(["tsup", "--config", "tsup.bundle.config.ts"]);
+run(["tsx", "scripts/build-viewer.ts", path.join(stage, "dist", "viewer.html")]);
 await copyFile(path.join(root, "manifest.json"), path.join(stage, "manifest.json"));
 await copyFile(path.join(root, "assets", "icon.png"), path.join(stage, "icon.png"));
 await writeFile(

@@ -76,11 +76,21 @@ export function fakeGui(
   return { system, spawned, files, alive };
 }
 
-export async function connect(config: Config, gui = fakeGui()) {
+/** `apps`: the client announces MCP Apps (the io.modelcontextprotocol/ui extension), as Claude does. */
+export async function connect(config: Config, gui = fakeGui(), opts: { apps?: boolean } = {}) {
   // The fake OpenSCAD answers --info from environment variables that tests change.
   clearInfoCache();
   const server = createServer({ config, guiSystem: gui.system });
-  const client = new Client({ name: "test", version: "1.0.0" });
+  const client = new Client(
+    { name: "test", version: "1.0.0" },
+    opts.apps
+      ? {
+          capabilities: {
+            extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } },
+          },
+        }
+      : {},
+  );
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await server.connect(serverSide);
   await client.connect(clientSide);

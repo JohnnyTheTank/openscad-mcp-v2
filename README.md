@@ -65,6 +65,7 @@ You open the 3MF in Bambu Studio, OrcaSlicer or PrusaSlicer and print it.
 - **Checks its own work.** OpenSCAD errors come back with file, line and the source around it; failed `assert()`s and missing modules count as errors, although OpenSCAD itself only warns.
 - **Sees the part.** Every save returns a rendered image of the sides you ask for; `render_views` shows any side and cuts the part open. The client compares the image with your request and fixes what is off.
 - **Measures what images can't show.** `measure_design` reads wall thicknesses, hole sizes and the gap between a lid and its rim or between hinge knuckles off the rendered model, in millimetres.
+- **Turn it in the chat.** `show_model` opens an interactive 3D viewer right in the conversation, in clients that render MCP Apps (Claude Desktop and claude.ai, VS Code, Goose): drag to turn, scroll to zoom, and the Customizer parameters as sliders, switches and lists. A moved slider is saved as a new version and the part renders again. Other clients get an image.
 - **Live in OpenSCAD.** `open_in_openscad` opens the design in your OpenSCAD window, which follows every change. Edits you make there are noticed and kept.
 - **Works on your files too.** `link_file` takes an existing `.scad` file, such as the one open in OpenSCAD right now, and edits it where it is, with the same versions and checks.
 - **Never loses a state.** Every save is a version; going back adds a new one.
@@ -450,6 +451,7 @@ A single call can name another one: `printer: "x1c"` or `printer: "300x300x400"`
 | `get_design` | Current code (or an old version) with its parameters |
 | `validate_design` | Errors, warnings and echo output of the file as it is on disk |
 | `render_views` | Images from `iso`, `iso_back`, `front`, `back`, `left`, `right`, `top`, `bottom` (rendered top and bottom views shaded by height, so stacked parts show); optional parameter overrides; `section` cuts the model open at a plane, cut faces in orange; `assembly: true` shows every `asm_` part and `ref_` object of the `part` parameter together, each in its own colour, also cut open |
+| `show_model` | Interactive 3D viewer of the rendered model in the chat (MCP Apps): turn and zoom, parameters as sliders, checkboxes and lists; a change is saved through `set_parameters` as a new version and the model renders again. Clients without MCP Apps get an image |
 | `open_in_openscad` | Shows the design in the OpenSCAD window, which then follows every change |
 | `list_versions`, `restore_version` | History, and going back (a restore is a new version) |
 | `set_parameters` | Lists the customizer parameters, or changes their values in the file (and widens a slider range that does not reach a new value) |
@@ -460,7 +462,7 @@ A single call can name another one: `printer: "x1c"` or `printer: "300x300x400"`
 | `export_design` | 3MF (default) or binary STL into the design's `exports/` folder, with path, size and fit, named after the `part` value it draws; `parts: true` writes one file each for the print plate, every part and every `asm_` part (in its position of use) from the design's `part` parameter, `parts: ["lid"]` the values listed; `ref_` values are never exported |
 | `record_learning`, `list_learnings`, `forget_learning` | Lessons for later designs: your corrections and preferences, techniques that failed or worked |
 
-Resources: `openscad://guidelines/3d-printing`, `openscad://guidelines/openscad-reference`, `openscad://guidelines/libraries`, `openscad://guidelines/learnings`, `openscad://design/{name}`. Prompts: `new_design`, `refine_design`.
+Resources: `openscad://guidelines/3d-printing`, `openscad://guidelines/openscad-reference`, `openscad://guidelines/libraries`, `openscad://guidelines/learnings`, `openscad://design/{name}`, and the viewer page `ui://openscad-mcp-v2/viewer.html` (MCP Apps; it calls the app-only tool `viewer_mesh`, which clients without MCP Apps do not list). Prompts: `new_design`, `refine_design`.
 
 ### What counts as an error
 
@@ -593,7 +595,10 @@ npm run typecheck
 npm run lint
 npx tsx scripts/call.ts check_setup                       # call a tool in-process
 npx tsx scripts/call.ts render_views '{"name":"x"}' --images /tmp/out
+npx tsx scripts/viewer-preview.ts                         # the 3D viewer in a browser: http://localhost:5178/?design=x
 ```
+
+The 3D viewer (`viewer/`) is one HTML file with three.js and the MCP Apps bridge inlined, because hosts block scripts from other origins: `npm run build` writes `dist/viewer.html` and `npm run bundle` puts it into the `.mcpb`. Run from the sources, the server builds it on first use.
 
 Notes for coding agents are in [CLAUDE.md](CLAUDE.md). How to report bugs, show a part you built or send a pull request: [CONTRIBUTING.md](CONTRIBUTING.md).
 
