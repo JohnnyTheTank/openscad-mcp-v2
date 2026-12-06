@@ -1,6 +1,6 @@
 # Changelog — openscad-mcp-v2
 
-## Unreleased
+## 1.4.0 — 2026-12-06
 
 ### Fixed
 
@@ -19,7 +19,6 @@
 - `check_assembly`: the parts of a design in their position of use (`asm_<name>` values of `part`) and the user's object (`ref_<name>`, e.g. a desk top a clamp grips) are rendered one by one and checked pair by pair: overlap with volume and place, touching with the contact area, or apart with the nearest gap (up to 5 mm, at facet resolution). Poses through `variants`. In the A/B test every agent built `show`/`show_overlap` switches into its designs by hand, and a clamp narrower than its desk went unnoticed.
 - `render_views` with `assembly: true`: every asm_ part and ref_ object in one image, each in its own colour and named in the caption; with `section` each part's cut faces get a lighter shade of its colour. A section of the assembled parts and the user's object no longer needs a hand-built pose, and ref_ objects show in rendered images, which `%` placeholders do not.
 - `export_design` `parts` takes a list of `part` values; `parts: true` also writes the print plate and every asm_ part (not checked against the bed: it is in its position of use). Files are named after the `part` value (`-v0003-lid.3mf`); `file_name` replaces the hash of other overrides. ref_ values are never exported.
-
 - `check_parameters`: the design rendered with each number parameter at the ends of its Customizer range (the first and last entry of a dropdown, ±10 % without a range), one at a time. Reports failed `assert()`s with their message, empty and open models, walls thinner than `min_wall` (0.8 mm by default, sampled with rays from 400 points on the surface into the material, `src/mesh/thickness.ts`), and parameters whose values leave the geometry identical. In the A/B test a tube adapter's `tube_id` changed nothing and a range end fired an assert, and nobody tried them.
 - `analyze_design` with `orientations: true`: the rendered mesh turned in memory so each of its six sides lies on the bed, with overhang area and regions, the area lying flat on the bed and the size in each, least overhang first, and the `rotate()` that gives it. No extra render; the rotations are checked against OpenSCAD's own `rotate()` in the smoke test.
 
@@ -29,6 +28,7 @@
 - BOSL2 gears: where the teeth are at `gear_spin = 0` (spur +Y, ring +X, rack x = 0), which way `gear_spin` turns and which `helical` sign is which hand; every row is checked by the smoke test against the installed BOSL2.
 - `rounded_extrude` keeps its stepped bottom chamfer: a true 45° cone swept by `minkowski()` took 5.7 s instead of 0.3 s on the A/B test's cable holder, and `roof()` is experimental. The guidelines say that `analyze_design` counts the steps apart.
 - "Parts that fit or move together" teaches `asm_` and `ref_` values with `check_assembly` instead of `show`/`show_overlap` switches; the BOSL2 thread and planetary examples use them too. The section and measuring advice stay, on `assembly: true` and `part: "assembled"`.
+- The overhang rule mentions `analyze_design` `orientations: true` and says to model the part in the orientation it prints in; the finishing checklist sends parts with Customizer ranges through `check_parameters`.
 
 ## 1.3.0 — 2026-12-03
 
