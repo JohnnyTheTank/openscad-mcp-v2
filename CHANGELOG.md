@@ -8,17 +8,22 @@
 - Edges shared by 4 or more faces, where two solids touch along an edge or at a corner only, are a geometry warning with their place. They were reported as a closed solid, because Manifold writes such an edge with its own vertex copies; vertices are now welded by position first. In the A/B test this was a quarter of the printability points lost on assemblies.
 - "Touching only" is decided per body by volume, not by a bounding box that is flat on one axis. Contact faces at two heights or a tilted one were reported as an overlapping volume; a real overlap next to contact faces is now reported with its volume in mm³ and the contact area apart.
 - The stairs of a chamfer built from stacked offsets (the reference's `rounded_extrude`) and ledges within 0.3 mm of the bed no longer count as overhangs. They are summed up in one line instead. Measured on the A/B test's designs: the cable holder's 210 mm² and the spice insert's 741 mm² of "overhangs" were all such ledges.
+- The rendered `top` and `bottom` views showed a part standing on a plate in the plate's shade: every horizontal face looks the same from straight above. They are now drawn from the rendered mesh in height bands, lighter towards the viewer, and the caption says so. The bands change between any two heights of horizontal faces, so a 2 mm recess in a tall part gets its own shade.
 
 ### Added
 
 - Volume, separate bodies (with volume and position) and, on plates with several bodies, the body of every overhang region.
 - `export_design` and `analyze_design` read 3MF files themselves (Zip64, as OpenSCAD writes them), so a 3MF export is checked without a second render.
+- Code checks on every save, for mistakes OpenSCAD does not report: a function or module with the name of one in an `include`d library (it replaces the library's own, also inside the library: a `cumsum` of the design broke BOSL2's `cuboid(rounding = …)`), and BOSL2 gears without `profile_shift` in a design with several gears.
 - `check_assembly`: the parts of a design in their position of use (`asm_<name>` values of `part`) and the user's object (`ref_<name>`, e.g. a desk top a clamp grips) are rendered one by one and checked pair by pair: overlap with volume and place, touching with the contact area, or apart with the nearest gap (up to 5 mm, at facet resolution). Poses through `variants`. In the A/B test every agent built `show`/`show_overlap` switches into its designs by hand, and a clamp narrower than its desk went unnoticed.
 - `render_views` with `assembly: true`: every asm_ part and ref_ object in one image, each in its own colour and named in the caption; with `section` each part's cut faces get a lighter shade of its colour. A section of the assembled parts and the user's object no longer needs a hand-built pose, and ref_ objects show in rendered images, which `%` placeholders do not.
 - `export_design` `parts` takes a list of `part` values; `parts: true` also writes the print plate and every asm_ part (not checked against the bed: it is in its position of use). Files are named after the `part` value (`-v0003-lid.3mf`); `file_name` replaces the hash of other overrides. ref_ values are never exported.
 
 ### Guidelines
 
+- Two short checklists before a part is done: finishing (broken edges, elephant-foot chamfer, a collar where a pin meets a plate, lead-ins) and everyday use (what holds the content, grip, where dirt goes). In the A/B test the blind judge took the most points in every round.
+- BOSL2 gears: where the teeth are at `gear_spin = 0` (spur +Y, ring +X, rack x = 0), which way `gear_spin` turns and which `helical` sign is which hand; every row is checked by the smoke test against the installed BOSL2.
+- `rounded_extrude` keeps its stepped bottom chamfer: a true 45° cone swept by `minkowski()` took 5.7 s instead of 0.3 s on the A/B test's cable holder, and `roof()` is experimental. The guidelines say that `analyze_design` counts the steps apart.
 - "Parts that fit or move together" teaches `asm_` and `ref_` values with `check_assembly` instead of `show`/`show_overlap` switches; the BOSL2 thread and planetary examples use them too. The section and measuring advice stay, on `assembly: true` and `part: "assembled"`.
 
 ## 1.3.0 — 2026-12-03

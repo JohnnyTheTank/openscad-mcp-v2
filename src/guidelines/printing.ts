@@ -24,7 +24,7 @@ Printing is not part of this server. Hand the exported file path to the user or 
 - An image returned by this server shows the **current model** as it will be exported and is for checking it. Look for: missing or floating parts, holes that do not go through, features on the wrong side, wrong proportions, thin walls, text that is mirrored or unreadable. Compare with the request, then fix the cause in the code.
 - A screenshot from the user of the model on their screen is also a check of the current model: find what they point at and change only that.
 - The automatic image is the isometric view from the front right. Features on the underside (magnet holes, recesses for feet, a stepped base) and parts behind taller ones are not in it: ask for the sides you need right away with \`views\` on \`create_design\`, \`update_design\` or \`set_parameters\` (e.g. \`["iso", "bottom"]\`), or use \`render_views\`.
-- In rendered images, faces made by a subtracted body (holes, recesses, pockets) are yellow, the rest of the part is teal (default colour scheme). Cut faces of a section are orange.
+- In rendered images, faces made by a subtracted body (holes, recesses, pockets) are yellow, the rest of the part is teal (default colour scheme). Cut faces of a section are orange. The rendered \`top\` and \`bottom\` views are shaded by height instead, lighter towards the viewer, so a part standing on a plate stands out from it.
 - Views follow the print orientation. For a part printed on its side, \`top\` shows its side profile and \`front\` its underside.
 
 ## Code structure
@@ -111,7 +111,7 @@ difference() {
 | Layer height | features in Z are multiples of 0.2 mm; details below 0.4 mm in XY do not print |
 | Clearance, moving parts | 0.2 mm per side (0.3–0.5 mm for a loose fit) |
 | Clearance, press fit | 0.1 mm per side |
-| Edges | 0.5–2 mm rounding or chamfer on every outer edge, also the top and bottom edges of an extruded profile (\`rounded_extrude\` in the reference); edges on the bed end in a 45° chamfer, not a fillet; screw holes and countersinks keep sharp edges |
+| Edges | 0.5–2 mm rounding or chamfer on every outer edge, also the top and bottom edges of an extruded profile (\`rounded_extrude\` in the reference); edges on the bed end in a 45° chamfer, not a fillet (\`rounded_extrude\` builds it from steps thinner than a layer; \`analyze_design\` counts them apart as small ledges, not as overhangs); screw holes and countersinks keep sharp edges |
 | Holes | horizontal holes print as slightly smaller ovals: add 0.2–0.4 mm, or use a teardrop shape above 8 mm |
 | Small holes | vertical holes shrink by about 0.2 mm; model screw clearance holes with the sizes below |
 | Corners | round inner corners of loaded parts (2 mm and more); sharp inner corners crack |
@@ -197,6 +197,18 @@ else { translate([-10, 0, 0]) socket(); translate([20, 0, 0]) peg(); } // centre
 - A feature is on the back: remember front = −Y.
 - Round shapes look faceted in the final export: \`$fn\` is too low outside the preview.
 - The image is a quick preview because the full render took too long, often with spikes or missing faces: usually \`minkowski()\` on a body that is not convex or a sweep over a profile with many points. Rebuild the rounding with \`rounded_extrude\` from the reference instead of raising a timeout.
+
+## Before calling a part done
+
+Finishing, the details a printed part is judged by:
+- Every outer edge broken (0.5–1 mm), plate and box corners rounded in the profile, and a 45° chamfer of 0.4–0.6 mm at the bottom edge against elephant's foot.
+- A fillet or chamfer where a boss, pin, hook or rib meets a plate; the joint is where the part breaks. For a round boss or pin, a 45° collar: \`hull() { cylinder(d = d, h = 2); cylinder(d = d + 4, h = 0.01); }\` at its foot.
+- A lead-in chamfer at every opening something slides or snaps into: holes, slots, lids, sockets.
+
+Everyday parts, the questions a user asks first:
+- How does the content go in and come out, and what keeps it there: a lip, a detent, end walls, a stop?
+- Where do fingers grip to open, insert or pull it: a recess, a tab, a knurl?
+- Where can water, dust or crumbs go: drain holes, open bottoms, no pockets that trap them?
 
 ## After the first version
 

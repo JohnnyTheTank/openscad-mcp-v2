@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/p
 import os from "node:os";
 import path from "node:path";
 import type { Config } from "../config.js";
+import { bandCuts, type Cut } from "../mesh/levels.js";
 import { MAX_MESH_BYTES, readMesh } from "../mesh/read.js";
 import type { Mesh } from "../mesh/stl.js";
 import { inspectMesh, type MeshCheck } from "../mesh/topology.js";
@@ -122,6 +123,8 @@ export interface RenderedView {
   file: string;
   /** Base64 PNG. */
   data: string;
+  /** How the image is coloured, when not as usual: for the caption. */
+  shading?: string;
 }
 
 export interface RenderOutcome {
@@ -142,6 +145,49 @@ const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
  * missing faces that are not in the model (concave extrusions without `convexity`).
  * A view only counts when OpenSCAD reported no error: a failed assert() still writes an image.
  */
+/** Views looked at along Z: every horizontal face has the same shade there, whatever its height. */
+const FLAT_VIEWS: ViewName[] = ["top", "bottom"];
+/** Colours of the height bands of the top and bottom views, from low to high. */
+const BAND_LOW = [0x1d, 0x4a, 0x4c];
+const BAND_HIGH = [0xb4, 0xe8, 0xe0];
+
+/**
+ * The model in horizontal bands, each in its own shade: lighter is closer to the viewer (higher for
+ * the top view, lower for the bottom view). In a view along Z, a block standing on a plate has the
+ * same shade as the plate otherwise (A/B test, verified with 2026.10 in both modes); `--view=edges`
+ * draws every triangle's diagonal, and a tilted camera shows a sliver. `cuts` (from `bandCuts`)
+ * separate every two heights of horizontal faces, and the shades step by the cuts, not by height:
+ * a 2 mm step in a tall part shows as clearly as a big one, and an even split inside a tall
+ * stretch is a smaller step. Faces keep the colour of the
+ * band they come from, and a 16-band scene of an imported mesh renders in well under a second.
+ */
+export function heightBandsScad(model: string, cuts: Cut[], view: "top" | "bottom"): string {
+  const bands = cuts.length + 1;
+  // Shade position of each band from 0 (lowest) to 1 (highest): the sum of the steps below it.
+  const total = cuts.reduce((sum, c) => sum + c.step, 0);
+  let below = 0;
+  const shade = [0, ...cuts.map((c) => (below += c.step) / (total || 1))];
+  const out: string[] = [];
+  for (let i = 0; i < bands; i++) {
+    const t = bands === 1 ? 1 : view === "top" ? shade[i]! : 1 - shade[i]!;
+    const color = `#${BAND_LOW.map((lo, k) =>
+      Math.round(lo + (BAND_HIGH[k]! - lo) * t)
+        .toString(16)
+        .padStart(2, "0"),
+    ).join("")}`;
+    const bottom = i === 0 ? -1e4 : cuts[i - 1]!.z;
+    const top = i === bands - 1 ? 1e4 : cuts[i]!.z;
+    out.push(
+      `color("${color}") intersection() {\n  import("${model}", convexity = 10);\n  translate([-1e4, -1e4, ${bottom}]) cube([2e4, 2e4, ${top - bottom}]);\n}\n`,
+    );
+  }
+  return out.join("");
+}
+
+const r2 = (v: number) => Math.round(v * 100) / 100;
+export const shadingText = (view: "top" | "bottom", minZ: number, maxZ: number, bands: number) =>
+  `Shaded by height in ${bands} bands from z = ${r2(minZ)} to ${r2(maxZ)} mm: lighter is ${view === "top" ? "higher" : "lower"}, closer to the viewer; horizontal faces at different heights always differ in shade.`;
+
 export async function renderViews(
   bin: string,
   design: DesignRef,
@@ -159,40 +205,146 @@ export async function renderViews(
   await mkdir(design.paths.renders, { recursive: true });
   const timeoutMs =
     opts.timeoutMs ?? (opts.mode === "render" ? config.renderTimeoutMs : config.previewTimeoutMs);
-  const runs = await Promise.all(
-    opts.views.map(async (view) => {
-      const file = path.join(design.paths.renders, `${view}${opts.mode === "preview" ? "-preview" : ""}.png`);
-      await rm(file, { force: true });
-      const run = await runOpenScad(bin, {
-        args: imageArgs({
-          file: scadFileName(design.paths),
-          out: file,
-          view,
-          mode: opts.mode,
-          size: opts.size ?? config.imageSize,
-          colorScheme: config.colorScheme,
-          params: opts.params,
-        }),
-        cwd: scadDir(design.paths),
-        timeoutMs,
-        signal: opts.signal,
-      });
-      const report = toReport(run, timeoutMs);
-      const png = report.ok ? await readFile(file).catch(() => undefined) : undefined;
-      const data = png?.subarray(0, 4).equals(PNG_MAGIC) ? png.toString("base64") : undefined;
-      if (report.ok && !data) {
-        report.ok = false;
-        report.errors.push({ severity: "error", message: `OpenSCAD wrote no image for the ${view} view.` });
-      }
-      return { view, file, report, data };
-    }),
-  );
+  const banded = opts.mode === "render" ? opts.views.filter((v) => FLAT_VIEWS.includes(v)) : [];
+  const direct = opts.views.filter((v) => !banded.includes(v));
+  const [directRuns, bandedRuns] = await Promise.all([
+    Promise.all(direct.map((view) => renderDirect(bin, design, config, { ...opts, view, timeoutMs }))),
+    banded.length
+      ? renderBanded(bin, design, config, { ...opts, views: banded as ("top" | "bottom")[], timeoutMs })
+      : [],
+  ]);
+  // Back in the order asked for.
+  const runs = opts.views.map((v) => [...directRuns, ...bandedRuns].find((r) => r.view === v)!);
   const first = runs.find((r) => !r.report.ok) ?? runs[0]!;
   return {
-    report: annotate(first.report, design),
-    images: runs.flatMap((r) => (r.data ? [{ view: r.view, file: r.file, data: r.data }] : [])),
+    report: first.annotated ? first.report : annotate(first.report, design),
+    images: runs.flatMap((r) =>
+      r.data
+        ? [{ view: r.view, file: r.file, data: r.data, ...(r.shading ? { shading: r.shading } : {}) }]
+        : [],
+    ),
     mode: opts.mode,
   };
+}
+
+type ViewRun = {
+  view: ViewName;
+  file: string;
+  data?: string;
+  shading?: string;
+} & ({ report: RunReport; annotated?: false } | { report: Validation; annotated: true });
+
+/** One view rendered from the design file itself. */
+async function renderDirect(
+  bin: string,
+  design: DesignRef,
+  config: Pick<Config, "imageSize" | "colorScheme">,
+  opts: {
+    view: ViewName;
+    mode: RenderMode;
+    params?: Params;
+    size?: [number, number];
+    signal?: AbortSignal;
+    timeoutMs: number;
+  },
+): Promise<ViewRun> {
+  const view = opts.view;
+  const file = path.join(design.paths.renders, `${view}${opts.mode === "preview" ? "-preview" : ""}.png`);
+  await rm(file, { force: true });
+  const run = await runOpenScad(bin, {
+    args: imageArgs({
+      file: scadFileName(design.paths),
+      out: file,
+      view,
+      mode: opts.mode,
+      size: opts.size ?? config.imageSize,
+      colorScheme: config.colorScheme,
+      params: opts.params,
+    }),
+    cwd: scadDir(design.paths),
+    timeoutMs: opts.timeoutMs,
+    signal: opts.signal,
+  });
+  const report = toReport(run, opts.timeoutMs);
+  const png = report.ok ? await readFile(file).catch(() => undefined) : undefined;
+  const data = png?.subarray(0, 4).equals(PNG_MAGIC) ? png.toString("base64") : undefined;
+  if (report.ok && !data) {
+    report.ok = false;
+    report.errors.push({ severity: "error", message: `OpenSCAD wrote no image for the ${view} view.` });
+  }
+  return { view, file, report, ...(data ? { data } : {}) };
+}
+
+/**
+ * The top and bottom views from the rendered mesh, shaded by height. Falls back to the direct view
+ * when the mesh cannot be built, so a failure shows the design's own errors.
+ */
+async function renderBanded(
+  bin: string,
+  design: DesignRef,
+  config: Pick<Config, "imageSize" | "colorScheme">,
+  opts: {
+    views: ("top" | "bottom")[];
+    params?: Params;
+    size?: [number, number];
+    signal?: AbortSignal;
+    timeoutMs: number;
+  },
+): Promise<ViewRun[]> {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), "openscad-mcp-bands-"));
+  try {
+    const built = await buildModel(
+      bin,
+      design,
+      { renderTimeoutMs: opts.timeoutMs },
+      {
+        out: path.join(tmp, "model.stl"),
+        format: "stl",
+        params: opts.params,
+        signal: opts.signal,
+      },
+    );
+    if (!built.file || !built.geometry) {
+      return await Promise.all(
+        opts.views.map((view) => renderDirect(bin, design, config, { ...opts, view, mode: "render" })),
+      );
+    }
+    const [minZ, maxZ] = [built.geometry.min[2], built.geometry.max[2]];
+    const cuts = bandCuts(minZ, maxZ, built.mesh);
+    return await Promise.all(
+      opts.views.map(async (view) => {
+        const scene = `${view}.scad`;
+        await writeFile(path.join(tmp, scene), heightBandsScad("model.stl", cuts, view));
+        const [run] = await renderScadViews(
+          bin,
+          {
+            renderTimeoutMs: opts.timeoutMs,
+            imageSize: opts.size ?? config.imageSize,
+            colorScheme: config.colorScheme,
+          },
+          {
+            cwd: tmp,
+            file: scene,
+            views: [view],
+            out: () => path.join(design.paths.renders, `${view}.png`),
+            signal: opts.signal,
+          },
+        );
+        // The design's own console output (echo, warnings) comes from the full render.
+        const report = run!.report.ok
+          ? built.report
+          : { ...built.report, ok: false, errors: run!.report.errors };
+        return {
+          ...run!,
+          report,
+          annotated: true as const,
+          shading: shadingText(view, minZ, maxZ, cuts.length + 1),
+        };
+      }),
+    );
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
 }
 
 /** A parameter OpenSCAD's Customizer would offer for the design. */

@@ -46,6 +46,24 @@ describe("render_views", () => {
     );
   });
 
+  it("renders top and bottom from the rendered mesh, shaded by height", async () => {
+    const r = await mcp.call("render_views", { name: "part", views: ["top", "bottom"], params: { w: 3 } });
+    expect(r.images).toHaveLength(2);
+    expect(r.text).toContain(
+      "top: looking down. +X is right, +Y is up. Shaded by height in 12 bands from z = 0 to 30 mm: lighter is higher, closer to the viewer; horizontal faces at different heights always differ in shade.",
+    );
+    expect(r.text).toContain("lighter is lower, closer to the viewer;");
+    const calls = await env.calls();
+    // One full render of the design with the overrides, then one scene per view.
+    expect(calls.filter((c) => c.args.includes("binstl") && c.args.includes("w=3"))).toHaveLength(1);
+    expect(calls.filter((c) => c.args.at(-1) === "top.scad" || c.args.at(-1) === "bottom.scad")).toHaveLength(
+      2,
+    );
+    // A preview stays a direct view of the design.
+    await mcp.call("render_views", { name: "part", views: ["top"], mode: "preview" });
+    expect((await env.calls()).at(-1)!.args.at(-1)).toBe("part.scad");
+  });
+
   it("does a quick preview on request and passes typed parameter overrides", async () => {
     const r = await mcp.call("render_views", {
       name: "part",
