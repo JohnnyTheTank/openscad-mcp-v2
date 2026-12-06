@@ -27,11 +27,9 @@ jobs:
   # The smoke test against a real OpenSCAD: the pinned development snapshot as an AppImage, unpacked
   # (no FUSE on the runners), rendering through Xvfb with Mesa's software OpenGL. BOSL2 is pinned too,
   # so the library snippets of the guidelines are rendered as well.
-  # Not required yet: make it a required check once it has been green a few times.
   smoke:
     name: smoke (real OpenSCAD)
     runs-on: ubuntu-24.04
-    continue-on-error: true
     timeout-minutes: 20
     env:
       # files.openscad.org keeps snapshots for about a year. To move on, pick a newer
@@ -71,6 +69,9 @@ jobs:
           git -C "$lib/BOSL2" fetch -q --depth 1 https://github.com/BelfrySCAD/BOSL2.git "$BOSL2_COMMIT"
           git -C "$lib/BOSL2" checkout -q FETCH_HEAD
           echo "OPENSCADPATH=$lib" >> "$GITHUB_ENV"
+      # The setup report on Linux with the real OpenSCAD: exit code 1 when it finds a problem.
+      - name: Setup check
+        run: xvfb-run -a npx tsx src/index.ts --check
       - name: Smoke test
         run: xvfb-run -a npx vitest run test/integration/smoke.test.ts
 

@@ -4,7 +4,8 @@ import type { Config } from "./config.js";
 import { UserError } from "./errors.js";
 import type { GuiSystem } from "./openscad/gui.js";
 import { getInfo } from "./openscad/info.js";
-import { INSTALL_HINT, locateOpenScad, type OpenScadLocation } from "./openscad/locate.js";
+import { installHint } from "./openscad/install.js";
+import { locateOpenScad, type OpenScadLocation } from "./openscad/locate.js";
 import { registerPrompts } from "./prompts.js";
 import { registerResources } from "./resources.js";
 import { registerAnalyzeTools } from "./tools/analyze.js";
@@ -75,7 +76,7 @@ export function createServer({ config, guiSystem }: ServerDeps): McpServer {
     openscad: () => {
       located ??= locateOpenScad(config.openscadPath).then(
         (found) => {
-          if (!found) throw new UserError(INSTALL_HINT);
+          if (!found) throw new UserError(installHint(guiSystem?.platform));
           return found;
         },
         (e) => {

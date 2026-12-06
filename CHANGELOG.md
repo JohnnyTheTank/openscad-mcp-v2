@@ -5,6 +5,14 @@
 ### Added
 
 - `show_model`: an interactive 3D viewer in the chat for clients that render MCP Apps (`@modelcontextprotocol/ext-apps`; Claude Desktop and claude.ai, VS Code, Goose). The rendered model can be turned and zoomed, and the Customizer parameters are sliders, checkboxes and lists; a change is saved with `set_parameters` as a new version, the model renders again, and the viewer tells the model what the user changed. The mesh comes from the app-only tool `viewer_mesh` (welded, 16-bit coordinates, about 12 bytes per triangle), which is listed only to clients that announce MCP Apps. Other clients get an image from `show_model`. The viewer page is one HTML file with three.js inlined (`dist/viewer.html`, also in the `.mcpb`); nothing is loaded from a CDN.
+- `openscad-mcp-v2 --install-bosl2`: clones BOSL2 (`git clone --depth 1`, no shell) into the user library folder that OpenSCAD reports. It shows the folder and asks first; `--yes` installs without the question, and without a terminal and without `--yes` it writes nothing. An existing `BOSL2` folder is never written over. A CLI command only, not a tool: the library folder lies outside the server's workspace.
+
+### Changed
+
+- `check_setup` and `--check` name the install command or download page for the operating system when OpenSCAD is missing: `brew install --cask openscad@snapshot` on macOS, the snapshot installer or AppImage on Windows and Linux.
+- An OpenSCAD without the Manifold backend (2021.01 or an old build) is a problem in the setup report (exit code 1 for `--check`), with the same install hint; on macOS an old `OpenSCAD.app` that the snapshot would replace is named, with how to remove it.
+- A missing BOSL2 is mentioned as optional, with `--install-bosl2` and the `git clone` line for the library folder. It is not a problem.
+- CI: the smoke job against the real OpenSCAD is no longer allowed to fail (green in its last 24 runs), and it runs `--check` on Linux.
 
 ## 1.4.0 — 2026-12-06
 

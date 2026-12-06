@@ -5,7 +5,10 @@
 Works with Claude Desktop, Claude Code, ChatGPT (desktop app), OpenAI Codex, Cursor, VS Code (Copilot), Windsurf, Cline, Gemini CLI, Zed and other MCP clients.
 
 [![npm](https://img.shields.io/npm/v/openscad-mcp-v2)](https://www.npmjs.com/package/openscad-mcp-v2)
+[![npm downloads](https://img.shields.io/npm/dm/openscad-mcp-v2)](https://www.npmjs.com/package/openscad-mcp-v2)
+[![GitHub stars](https://img.shields.io/github/stars/JohnnyTheTank/openscad-mcp-v2?style=flat)](https://github.com/JohnnyTheTank/openscad-mcp-v2/stargazers)
 [![MCP Registry](https://img.shields.io/badge/MCP_Registry-openscad--mcp--v2-blue)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.JohnnyTheTank/openscad-mcp-v2)
+[![OpenSCAD MCP v2 MCP server](https://glama.ai/mcp/servers/JohnnyTheTank/openscad-mcp-v2/badges/score.svg)](https://glama.ai/mcp/servers/JohnnyTheTank/openscad-mcp-v2)
 [![Node](https://img.shields.io/node/v/openscad-mcp-v2)](https://nodejs.org)
 [![License: MIT](https://img.shields.io/npm/l/openscad-mcp-v2)](LICENSE)
 
@@ -17,12 +20,21 @@ Works with Claude Desktop, Claude Code, ChatGPT (desktop app), OpenAI Codex, Cur
 
 A local [MCP](https://modelcontextprotocol.io) server for [OpenSCAD](https://openscad.org). You describe a part in your MCP client and its AI writes the OpenSCAD code. This server checks the code with OpenSCAD, renders images so the AI can see what it built and fix it, shows the part live in your OpenSCAD window, keeps every version and exports a 3MF or STL for your slicer.
 
+> [!TIP]
+> **First in all three rounds of a [benchmark](#benchmark) against four other CAD MCP servers** (build123d, Blender, SolidCraft, forma): 25 parts and assemblies, checked by scripts, the Bambu Studio slicer and a blind judge. About half the agent time of the runner-up, the fewest failed calls, fully parametric code.
+
 ## Is this for you?
 
 - You have a 3D printer and want **functional parts**: holders, clips, boxes, spacers, replacement knobs, adapters. You don't want to learn CAD for each one.
 - You already use an **AI assistant with MCP support** ([list above](#openscad-mcp), [setup](#2-add-the-server-to-your-client)). The server calls no language model and needs **no API key**: your client's model does the thinking, on the plan you already have.
 - You want **code, not a frozen mesh**: every size is a named parameter (`handle_d = 28;`), so "make it 2 mm wider" is a one-value change and the file still opens in OpenSCAD's Customizer years later.
 - You want to **see the part before printing**: the AI looks at real renders, checks the size against your printer's build volume and fixes its own errors.
+
+<p align="center">
+  <img src="docs/images/parametric.gif" width="480" alt="Animated render of a round knob: the number of grip flutes grows from 0 to 30, then the knob gets taller, each frame captioned with the two parameter values">
+  <br>
+  <em>The <a href="docs/examples/knob.scad">knob</a> from the examples with two of its parameters changed. Every frame is a render of this server.</em>
+</p>
 
 Not a good fit: organic or sculpted shapes (figures, faces, terrain). OpenSCAD builds parts from cubes, cylinders and extrusions, which suits technical parts and not sculptures.
 
@@ -65,6 +77,8 @@ You open the 3MF in Bambu Studio, OrcaSlicer or PrusaSlicer and print it.
 
 You need **OpenSCAD** in every case. **Claude Desktop** installs the server in one click from a bundle and needs nothing else. Other clients need **Node.js 22** or newer: set them up by hand (steps 1 to 3 below), or let a coding agent do it.
 
+Not sure what is missing? `npx -y openscad-mcp-v2 --check` in a terminal, or `check_setup` in a chat, lists it, with the install command or download page for your system when OpenSCAD is missing or too old.
+
 ### Claude Desktop: one-click install
 
 1. Install OpenSCAD, the development snapshot: [step 1](#1-install-openscad-the-development-snapshot-not-202101).
@@ -91,6 +105,8 @@ Instructions and client configurations: https://github.com/JohnnyTheTank/opensca
    - Windows or Linux: show me the snapshot download on
      https://openscad.org/downloads.html#snapshots. On Linux, put the AppImage on PATH as
      `openscad`, or remember its path for OPENSCAD_PATH.
+   The check in step 4 also reports an OpenSCAD without the Manifold backend as a problem
+   and names the install command for this system.
 3. Printers: ask me which 3D printers I use. Built-in profiles: a1mini, a1, p1p, p1s, x1c,
    x1e, h2s, h2d, mk4, mini, ender3; any other as name:WIDTHxDEPTHxHEIGHT in mm.
    The first one is the default. This becomes OPENSCAD_MCP_PRINTERS, comma-separated.
@@ -103,9 +119,10 @@ Instructions and client configurations: https://github.com/JohnnyTheTank/opensca
    README section "Add the server to your client" shows: command `npx`, arguments
    `-y openscad-mcp-v2`, and the environment variables from steps 2 and 3. Back up each
    config file first, merge into it and keep the other servers that are there.
-6. Libraries: ask me whether to install BOSL2. If yes, clone
-   https://github.com/BelfrySCAD/BOSL2 into the library folder that `--check` reports
-   (macOS default: ~/Documents/OpenSCAD/libraries/BOSL2).
+6. Libraries: ask me whether to install BOSL2. If yes and `npx -y openscad-mcp-v2 --help`
+   lists `--install-bosl2`, run `npx -y openscad-mcp-v2 --install-bosl2 --yes` (needs git).
+   Otherwise clone https://github.com/BelfrySCAD/BOSL2 into the library folder that `--check`
+   reports (macOS default: ~/Documents/OpenSCAD/libraries/BOSL2).
 7. Tell me which clients I have to restart, and that I can then ask there:
    "Run check_setup, then design a wall hook for a 28 mm broom handle."
 ```
@@ -128,7 +145,7 @@ Instructions and client configurations: https://github.com/JohnnyTheTank/opensca
 
 macOS: the cask `openscad` (2021.01) is disabled in Homebrew since 2026-09-01. If an old `OpenSCAD.app` is in `/Applications`, remove it first (`brew uninstall --cask openscad`, or move it to the Trash), because the snapshot installs under the same name.
 
-Check that it worked: `check_setup` reports the version and a line like `OpenSCAD 2026.10.11 at …, Manifold 3.5.2 backend`. No "Manifold" in that line means you still have the old release. Developed and tested with 2026.10.11 on macOS; 2021.01 is not tested.
+Check that it worked: `check_setup` reports the version and a line like `OpenSCAD 2026.10.11 at …, Manifold 3.5.2 backend`. No "Manifold" in that line means you still have the old release; the report then lists it as a problem with the install command for your system. Developed and tested with 2026.10.11 on macOS; 2021.01 is not tested.
 
 </details>
 
@@ -386,7 +403,7 @@ Some call the key `servers` or `context_servers`; the fields inside are the same
 
 ### 3. Check the setup and ask for a part
 
-Ask the client to run `check_setup`: it reports the OpenSCAD version, the libraries it found, the workspace and the printer profiles, and says what is missing. From 1.1.0 on, `npx -y openscad-mcp-v2 --check` prints the same report in a terminal (exit code 1 when something is missing). Then describe a part, for example:
+Ask the client to run `check_setup`: it reports the OpenSCAD version, the libraries it found, the workspace and the printer profiles, and says what is missing. From 1.1.0 on, `npx -y openscad-mcp-v2 --check` prints the same report in a terminal (exit code 1 when something is missing). After 1.4.0, a missing or too old OpenSCAD comes with the install command or download page for your system, and a missing BOSL2 with the command that installs it (optional, not a problem). Then describe a part, for example:
 
 > A cable clip for the edge of my desk, desk 25 mm thick, room for three USB-C cables. Open it in OpenSCAD.
 
@@ -453,19 +470,27 @@ OpenSCAD exits with 0 after a failed `assert()` and still writes files, and it o
 
 ## Libraries
 
-Libraries in OpenSCAD's library folders are found automatically, and `get_guidelines` adds usage notes for BOSL2, NopSCADlib and MCAD when they are installed. To install BOSL2 on macOS:
+Libraries in OpenSCAD's library folders are found automatically, and `get_guidelines` adds usage notes for BOSL2, NopSCADlib and MCAD when they are installed. To install BOSL2 into OpenSCAD's user library folder (after 1.4.0; needs git):
+
+```bash
+npx -y openscad-mcp-v2 --install-bosl2
+```
+
+It shows the folder and asks before it writes (`--yes` skips the question, for scripts and coding agents), and it never writes over an existing `BOSL2` folder. By hand, on macOS:
 
 ```bash
 git clone --depth 1 https://github.com/BelfrySCAD/BOSL2.git ~/Documents/OpenSCAD/libraries/BOSL2
 ```
 
-`check_setup` prints the library folder of your installation.
+`check_setup` prints the library folder of your installation. The MCP server itself installs nothing: libraries live outside its workspace.
 
 ## The OpenSCAD window
 
 OpenSCAD has no remote control. `open_in_openscad` starts it with the design's file and relies on OpenSCAD's own setting **Design → Automatic Reload and Preview**, which makes the window follow the file.
 
-- **macOS** (verified): the server switches the setting on before it starts OpenSCAD. If OpenSCAD is already running with the setting off, the tool says so; switch it on once in the menu.
+`check_setup` and `npx -y openscad-mcp-v2 --check` say whether the setting is on (macOS and Linux; on Windows they remind you to switch it on).
+
+- **macOS** (verified): the server switches the setting on before it starts OpenSCAD. If OpenSCAD is already running with the setting off, the tool says so; switch it on once in the menu. The window is the `OpenSCAD.app` the server found: an old 2021.01 app opens as 2021.01, and the setup check names it as a problem.
 - **Linux** (implemented, not verified on a Linux machine): the setting is written to `~/.config/OpenSCAD/OpenSCAD.conf`; each design opens in its own OpenSCAD process.
 - **Windows** (implemented, not verified): OpenSCAD is started with the file; switch the setting on once yourself.
 
@@ -575,7 +600,7 @@ npx tsx scripts/viewer-preview.ts                         # the 3D viewer in a b
 
 The 3D viewer (`viewer/`) is one HTML file with three.js and the MCP Apps bridge inlined, because hosts block scripts from other origins: `npm run build` writes `dist/viewer.html` and `npm run bundle` puts it into the `.mcpb`. Run from the sources, the server builds it on first use.
 
-Notes for coding agents are in [CLAUDE.md](CLAUDE.md).
+Notes for coding agents are in [CLAUDE.md](CLAUDE.md). How to report bugs, show a part you built or send a pull request: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ### Guidance benchmark
 
