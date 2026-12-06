@@ -1,5 +1,11 @@
 # Changelog — openscad-mcp-v2
 
+## Unreleased
+
+### Added
+
+- `show_model`: an interactive 3D viewer in the chat for clients that render MCP Apps (`@modelcontextprotocol/ext-apps`; Claude Desktop and claude.ai, VS Code, Goose). The rendered model can be turned and zoomed, and the Customizer parameters are sliders, checkboxes and lists; a change is saved with `set_parameters` as a new version, the model renders again, and the viewer tells the model what the user changed. The mesh comes from the app-only tool `viewer_mesh` (welded, 16-bit coordinates, about 12 bytes per triangle), which is listed only to clients that announce MCP Apps. Other clients get an image from `show_model`. The viewer page is one HTML file with three.js inlined (`dist/viewer.html`, also in the `.mcpb`); nothing is loaded from a CDN.
+
 ## 1.4.0 — 2026-12-06
 
 ### Fixed

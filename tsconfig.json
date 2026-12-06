@@ -17,5 +17,6 @@
     "forceConsistentCasingInFileNames": true,
     "noEmit": true
   },
-  "include": ["src", "test", "scripts", "bench", "*.config.ts"]
+  "include": ["src", "test", "scripts", "bench", "*.config.ts"],
+  "exclude": ["viewer"]
 }

@@ -5,7 +5,7 @@
   "display_name": "OpenSCAD MCP V2",
   "version": "1.4.0",
   "description": "Describe a part, get checked parametric OpenSCAD code and a 3MF/STL to print.",
-  "long_description": "A local MCP server for [OpenSCAD](https://openscad.org). Claude writes the OpenSCAD code for the part you describe; this server checks it with OpenSCAD, renders images so Claude can see what it built and fix it, shows the part live in your OpenSCAD window, keeps every version and exports a 3MF or STL for your slicer. It checks the size against your printers' build volumes.\n\nNeeds OpenSCAD on this computer: a development snapshot (2024 or newer), not the 2021.01 release. macOS: `brew install --cask openscad@snapshot`; Windows and Linux: https://openscad.org/downloads.html#snapshots. The server calls no language model and needs no API key.",
+  "long_description": "A local MCP server for [OpenSCAD](https://openscad.org). Claude writes the OpenSCAD code for the part you describe; this server checks it with OpenSCAD, renders images so Claude can see what it built and fix it, shows the part live in your OpenSCAD window and as a 3D model you can turn, with its parameters as sliders, right in the chat, keeps every version and exports a 3MF or STL for your slicer. It checks the size against your printers' build volumes.\n\nNeeds OpenSCAD on this computer: a development snapshot (2024 or newer), not the 2021.01 release. macOS: `brew install --cask openscad@snapshot`; Windows and Linux: https://openscad.org/downloads.html#snapshots. The server calls no language model and needs no API key.",
   "author": {
     "name": "Jonathan Hornung",
     "url": "https://github.com/JohnnyTheTank"

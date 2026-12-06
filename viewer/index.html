@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<title>OpenSCAD 3D viewer</title>
+<style>
+  :root {
+    --ink: var(--color-text-primary, #1d1f23);
+    --sub: var(--color-text-secondary, #5d636e);
+    --faint: var(--color-text-tertiary, #8a909b);
+    --line: var(--color-border-secondary, rgba(0, 0, 0, 0.1));
+    --panel: var(--color-background-secondary, #f6f6f4);
+    --stage: var(--color-background-primary, #ffffff);
+    --danger: var(--color-text-danger, #b42318);
+    --accent: #d98e04;
+    --radius: var(--border-radius-lg, 12px);
+    --font: var(--font-sans, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif);
+    --mono: var(--font-mono, ui-monospace, "SF Mono", Menlo, monospace);
+    color-scheme: light;
+  }
+  :root.dark {
+    --ink: var(--color-text-primary, #ececea);
+    --sub: var(--color-text-secondary, #a8adb5);
+    --faint: var(--color-text-tertiary, #7b818b);
+    --line: var(--color-border-secondary, rgba(255, 255, 255, 0.12));
+    --panel: var(--color-background-secondary, #22252a);
+    --stage: var(--color-background-primary, #1a1c20);
+    --danger: var(--color-text-danger, #f97066);
+    --accent: #f5b335;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  .overlay[hidden], .icon[hidden] { display: none; }
+  html, body { margin: 0; background: transparent; color: var(--ink); font: 13px/1.4 var(--font); }
+  .viewer {
+    display: grid;
+    grid-template-columns: 1fr;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    overflow: hidden;
+    background: var(--stage);
+  }
+  .viewer.wide { grid-template-columns: minmax(0, 1fr) 300px; }
+  .viewer.fullscreen { border: 0; border-radius: 0; height: 100vh; }
+  .stage { position: relative; height: 420px; min-width: 0; }
+  .viewer.fullscreen .stage { height: 100%; }
+  canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
+  .bar {
+    position: absolute; inset: 10px 10px auto 10px;
+    display: flex; align-items: flex-start; gap: 8px; pointer-events: none;
+  }
+  .title { flex: 1; min-width: 0; pointer-events: auto; }
+  .title b { display: block; font-size: 14px; font-weight: var(--font-weight-semibold, 600); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .title span { color: var(--sub); font-variant-numeric: tabular-nums; }
+  .tools { display: flex; gap: 6px; pointer-events: auto; }
+  button.icon {
+    width: 30px; height: 30px; display: grid; place-items: center; padding: 0;
+    border: 1px solid var(--line); border-radius: 8px; background: color-mix(in srgb, var(--stage) 85%, transparent);
+    color: var(--sub); cursor: pointer; backdrop-filter: blur(6px);
+  }
+  button.icon:hover { color: var(--ink); }
+  button.icon svg { width: 16px; height: 16px; }
+  .views { position: absolute; left: 10px; bottom: 10px; display: flex; gap: 4px; }
+  .views button {
+    font: 11px var(--font); padding: 3px 8px; border-radius: 6px; border: 1px solid var(--line);
+    background: color-mix(in srgb, var(--stage) 85%, transparent); color: var(--sub); cursor: pointer;
+  }
+  .views button:hover { color: var(--ink); }
+  .overlay {
+    position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none;
+    color: var(--sub); font-size: 13px;
+  }
+  .overlay .pill {
+    display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px;
+    background: color-mix(in srgb, var(--stage) 88%, transparent); border: 1px solid var(--line);
+  }
+  .spinner { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: spin 0.8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .panel { background: var(--panel); border-top: 1px solid var(--line); padding: 10px 14px 12px; min-width: 0; }
+  .viewer.wide .panel { border-top: 0; border-left: 1px solid var(--line); overflow-y: auto; max-height: 420px; }
+  .viewer.fullscreen .panel { max-height: none; }
+  .params { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); column-gap: 22px; }
+  .viewer.wide .params { grid-template-columns: 1fr; }
+  .group { grid-column: 1 / -1; margin: 8px 0 2px; font-size: 11px; font-weight: var(--font-weight-semibold, 600); letter-spacing: 0.04em; text-transform: uppercase; color: var(--faint); }
+  .param { padding: 6px 0; min-width: 0; }
+  .param label { display: flex; justify-content: space-between; gap: 10px; }
+  .param .name { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .param .value { color: var(--sub); font-family: var(--mono); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .param .hint { color: var(--faint); font-size: 11.5px; margin-top: 1px; }
+  .param input[type="range"] { width: 100%; margin: 6px 0 0; accent-color: var(--accent); }
+  .param input[type="number"], .param input[type="text"], .param select {
+    width: 100%; margin-top: 4px; padding: 4px 7px; border-radius: 6px; border: 1px solid var(--line);
+    background: var(--stage); color: var(--ink); font: 12px var(--mono);
+  }
+  .param.check label { justify-content: flex-start; align-items: center; cursor: pointer; }
+  .param.check input { accent-color: var(--accent); margin: 0 4px 0 0; }
+  .param.fixed .value { white-space: normal; text-align: right; }
+  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+  fieldset:disabled { opacity: 0.55; }
+  .status { margin-top: 8px; color: var(--faint); font-size: 12px; min-height: 16px; }
+  .status.error { color: var(--danger); white-space: pre-wrap; font-family: var(--mono); font-size: 11.5px; }
+  .empty { color: var(--sub); padding: 4px 0; }
+</style>
+</head>
+<body>
+<div class="viewer" id="viewer">
+  <div class="stage" id="stage">
+    <canvas id="canvas" tabindex="0" aria-label="3D view of the model: drag to turn, scroll to zoom"></canvas>
+    <div class="bar">
+      <div class="title"><b id="name">OpenSCAD</b><span id="meta">Loading…</span></div>
+      <div class="tools">
+        <button type="button" class="icon" id="reload" title="Load the current version again" aria-label="Reload">
+          <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9"/><path d="M13.5 2.5v3h-3"/></svg>
+        </button>
+        <button type="button" class="icon" id="fullscreen" title="Fullscreen" aria-label="Fullscreen" hidden>
+          <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="views" id="views">
+      <button type="button" data-view="iso">Iso</button>
+      <button type="button" data-view="front">Front</button>
+      <button type="button" data-view="right">Right</button>
+      <button type="button" data-view="top">Top</button>
+    </div>
+    <div class="overlay" id="overlay"><div class="pill"><div class="spinner"></div><span id="overlay-text">Rendering…</span></div></div>
+  </div>
+  <div class="panel">
+    <fieldset id="fields"><div class="params" id="params"></div></fieldset>
+    <div class="status" id="status"></div>
+  </div>
+</div>
+<script type="module">/*__VIEWER_SCRIPT__*/</script>
+</body>
+</html>
