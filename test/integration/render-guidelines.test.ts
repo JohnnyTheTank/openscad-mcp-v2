@@ -50,9 +50,9 @@ describe("render_views", () => {
     const r = await mcp.call("render_views", { name: "part", views: ["top", "bottom"], params: { w: 3 } });
     expect(r.images).toHaveLength(2);
     expect(r.text).toContain(
-      "top: looking down. +X is right, +Y is up. Shaded by height in 12 bands from z = 0 to 30 mm: lighter is higher, closer to the viewer.",
+      "top: looking down. +X is right, +Y is up. Shaded by height in 12 bands from z = 0 to 30 mm: lighter is higher, closer to the viewer; horizontal faces at different heights always differ in shade.",
     );
-    expect(r.text).toContain("lighter is lower, closer to the viewer.");
+    expect(r.text).toContain("lighter is lower, closer to the viewer;");
     const calls = await env.calls();
     // One full render of the design with the overrides, then one scene per view.
     expect(calls.filter((c) => c.args.includes("binstl") && c.args.includes("w=3"))).toHaveLength(1);

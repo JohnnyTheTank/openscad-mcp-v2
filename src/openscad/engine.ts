@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/p
 import os from "node:os";
 import path from "node:path";
 import type { Config } from "../config.js";
+import { bandCuts, type Cut } from "../mesh/levels.js";
 import { MAX_MESH_BYTES, readMesh } from "../mesh/read.js";
 import type { Mesh } from "../mesh/stl.js";
 import { inspectMesh, type MeshCheck } from "../mesh/topology.js";
@@ -146,32 +147,36 @@ const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
  */
 /** Views looked at along Z: every horizontal face has the same shade there, whatever its height. */
 const FLAT_VIEWS: ViewName[] = ["top", "bottom"];
-/** Height bands of the top and bottom views, and their colours from low to high. */
-const BANDS = 12;
+/** Colours of the height bands of the top and bottom views, from low to high. */
 const BAND_LOW = [0x1d, 0x4a, 0x4c];
 const BAND_HIGH = [0xb4, 0xe8, 0xe0];
-/** Band boundaries are moved off round heights, so no face of a model lies on one. */
-const BAND_OFFSET = 0.0137;
 
 /**
  * The model in horizontal bands, each in its own shade: lighter is closer to the viewer (higher for
  * the top view, lower for the bottom view). In a view along Z, a block standing on a plate has the
  * same shade as the plate otherwise (A/B test, verified with 2026.10 in both modes); `--view=edges`
- * draws every triangle's diagonal, and a tilted camera shows a sliver. Faces keep the colour of the
- * band they come from, and a 12-band scene of an imported mesh renders in about 0.2 s.
+ * draws every triangle's diagonal, and a tilted camera shows a sliver. `cuts` (from `bandCuts`)
+ * separate every two heights of horizontal faces, and the shades step by the cuts, not by height:
+ * a 2 mm step in a tall part shows as clearly as a big one, and an even split inside a tall
+ * stretch is a smaller step. Faces keep the colour of the
+ * band they come from, and a 16-band scene of an imported mesh renders in well under a second.
  */
-export function heightBandsScad(model: string, minZ: number, maxZ: number, view: "top" | "bottom"): string {
-  const h = Math.max(maxZ - minZ, 1e-3) / BANDS;
+export function heightBandsScad(model: string, cuts: Cut[], view: "top" | "bottom"): string {
+  const bands = cuts.length + 1;
+  // Shade position of each band from 0 (lowest) to 1 (highest): the sum of the steps below it.
+  const total = cuts.reduce((sum, c) => sum + c.step, 0);
+  let below = 0;
+  const shade = [0, ...cuts.map((c) => (below += c.step) / (total || 1))];
   const out: string[] = [];
-  for (let i = 0; i < BANDS; i++) {
-    const t = (view === "top" ? i : BANDS - 1 - i) / (BANDS - 1);
+  for (let i = 0; i < bands; i++) {
+    const t = bands === 1 ? 1 : view === "top" ? shade[i]! : 1 - shade[i]!;
     const color = `#${BAND_LOW.map((lo, k) =>
       Math.round(lo + (BAND_HIGH[k]! - lo) * t)
         .toString(16)
         .padStart(2, "0"),
     ).join("")}`;
-    const bottom = i === 0 ? -1e4 : minZ + i * h + BAND_OFFSET;
-    const top = i === BANDS - 1 ? 1e4 : minZ + (i + 1) * h + BAND_OFFSET;
+    const bottom = i === 0 ? -1e4 : cuts[i - 1]!.z;
+    const top = i === bands - 1 ? 1e4 : cuts[i]!.z;
     out.push(
       `color("${color}") intersection() {\n  import("${model}", convexity = 10);\n  translate([-1e4, -1e4, ${bottom}]) cube([2e4, 2e4, ${top - bottom}]);\n}\n`,
     );
@@ -179,8 +184,9 @@ export function heightBandsScad(model: string, minZ: number, maxZ: number, view:
   return out.join("");
 }
 
-export const shadingText = (view: "top" | "bottom", minZ: number, maxZ: number) =>
-  `Shaded by height in ${BANDS} bands from z = ${Math.round(minZ * 100) / 100} to ${Math.round(maxZ * 100) / 100} mm: lighter is ${view === "top" ? "higher" : "lower"}, closer to the viewer.`;
+const r2 = (v: number) => Math.round(v * 100) / 100;
+export const shadingText = (view: "top" | "bottom", minZ: number, maxZ: number, bands: number) =>
+  `Shaded by height in ${bands} bands from z = ${r2(minZ)} to ${r2(maxZ)} mm: lighter is ${view === "top" ? "higher" : "lower"}, closer to the viewer; horizontal faces at different heights always differ in shade.`;
 
 export async function renderViews(
   bin: string,
@@ -304,10 +310,11 @@ async function renderBanded(
       );
     }
     const [minZ, maxZ] = [built.geometry.min[2], built.geometry.max[2]];
+    const cuts = bandCuts(minZ, maxZ, built.mesh);
     return await Promise.all(
       opts.views.map(async (view) => {
         const scene = `${view}.scad`;
-        await writeFile(path.join(tmp, scene), heightBandsScad("model.stl", minZ, maxZ, view));
+        await writeFile(path.join(tmp, scene), heightBandsScad("model.stl", cuts, view));
         const [run] = await renderScadViews(
           bin,
           {
@@ -327,7 +334,12 @@ async function renderBanded(
         const report = run!.report.ok
           ? built.report
           : { ...built.report, ok: false, errors: run!.report.errors };
-        return { ...run!, report, annotated: true as const, shading: shadingText(view, minZ, maxZ) };
+        return {
+          ...run!,
+          report,
+          annotated: true as const,
+          shading: shadingText(view, minZ, maxZ, cuts.length + 1),
+        };
       }),
     );
   } finally {

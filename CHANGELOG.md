@@ -8,7 +8,7 @@
 - Edges shared by 4 or more faces, where two solids touch along an edge or at a corner only, are a geometry warning with their place. They were reported as a closed solid, because Manifold writes such an edge with its own vertex copies; vertices are now welded by position first. In the A/B test this was a quarter of the printability points lost on assemblies.
 - "Touching only" is decided per body by volume, not by a bounding box that is flat on one axis. Contact faces at two heights or a tilted one were reported as an overlapping volume; a real overlap next to contact faces is now reported with its volume in mm³ and the contact area apart.
 - The stairs of a chamfer built from stacked offsets (the reference's `rounded_extrude`) and ledges within 0.3 mm of the bed no longer count as overhangs. They are summed up in one line instead. Measured on the A/B test's designs: the cable holder's 210 mm² and the spice insert's 741 mm² of "overhangs" were all such ledges.
-- The rendered `top` and `bottom` views showed a part standing on a plate in the plate's shade: every horizontal face looks the same from straight above. They are now drawn from the rendered mesh in 12 height bands, lighter towards the viewer, and the caption says so.
+- The rendered `top` and `bottom` views showed a part standing on a plate in the plate's shade: every horizontal face looks the same from straight above. They are now drawn from the rendered mesh in height bands, lighter towards the viewer, and the caption says so. The bands change between any two heights of horizontal faces, so a 2 mm recess in a tall part gets its own shade.
 
 ### Added
 
