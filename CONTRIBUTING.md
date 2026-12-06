@@ -4,6 +4,7 @@ Thanks for helping! Bug reports, printer profiles, parts you built and pull requ
 
 ## Report something
 
+- **Questions, setup help, ideas**: [Discussions](https://github.com/JohnnyTheTank/openscad-mcp-v2/discussions).
 - **Bugs**: open an issue with the output of `npx -y openscad-mcp-v2 --check`, your client and your OS (the form asks for them).
 - **A part you made**: the "Show your part" issue form. Good ones go into the README, credited to you.
 - **Security issues**: privately, see [SECURITY.md](SECURITY.md).
