@@ -1,0 +1,33 @@
+name: Show your part
+description: A part you designed with this server. We collect the good ones for the README.
+labels: [showcase]
+body:
+  - type: textarea
+    id: request
+    attributes:
+      label: What you asked for
+      description: Your prompt, or a short description of the part.
+    validations:
+      required: true
+  - type: textarea
+    id: images
+    attributes:
+      label: Pictures
+      description: A render from the server, the slicer or the printed part. Drag images in here.
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: Client and model
+      placeholder: "Claude Desktop, Opus 5.5"
+  - type: textarea
+    id: notes
+    attributes:
+      label: What worked, what didn't (optional)
+  - type: checkboxes
+    id: consent
+    attributes:
+      label: README
+      options:
+        - label: You may show the pictures and my prompt in the README, credited to my GitHub name.
