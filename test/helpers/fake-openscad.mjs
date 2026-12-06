@@ -4,6 +4,7 @@
 // FAKE_OPENSCAD_LOG as one JSON line.
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { crc32 } from "node:zlib";
 
 const args = process.argv.slice(2);
 if (process.env.FAKE_OPENSCAD_LOG) {
@@ -108,14 +109,16 @@ function run() {
   }
   const size = /\/\/ FAKE:size=([\d.]+),([\d.]+),([\d.]+)/.exec(code)?.slice(1).map(Number) ?? [10, 20, 30];
   const minZ = Number(/\/\/ FAKE:minz=(-?[\d.]+)/.exec(code)?.[1] ?? 0);
+  const tris = meshFor([0, 0, minZ], [size[0], size[1], minZ + size[2]]);
   for (const out of outputs) {
     if (out.endsWith(".png")) {
       writeFileSync(out, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]));
     } else if (format === "3mf" || out.endsWith(".3mf")) {
-      writeFileSync(out, Buffer.concat([Buffer.from("PK\u0003\u0004"), Buffer.from("fake 3mf")]));
+      // A real 3MF (stored zip) with the same mesh, so the server's mesh checks have something to read.
+      writeFileSync(out, threeMf(tris));
     } else if (format === "binstl") {
-      // A real binary STL of the bounding box, so measurements have something to measure.
-      writeFileSync(out, boxStl([0, 0, minZ], [size[0], size[1], minZ + size[2]]));
+      // A real binary STL, so measurements have something to measure.
+      writeFileSync(out, stl(tris));
     } else {
       writeFileSync(out, Buffer.from("fake stl"));
     }
@@ -140,14 +143,14 @@ function run() {
   process.exit(0);
 }
 
-function boxStl(min, max) {
+function box(min, max) {
   const [x0, y0, z0] = min;
   const [x1, y1, z1] = max;
   const quad = (a, b, c, d) => [
     [a, b, c],
     [a, c, d],
   ];
-  const tris = [
+  return [
     ...quad([x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [x1, y0, z0]),
     ...quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]),
     ...quad([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]),
@@ -155,6 +158,49 @@ function boxStl(min, max) {
     ...quad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]),
     ...quad([x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]),
   ];
+}
+
+/** Both sides of a horizontal rectangle: what Manifold writes for two faces that only touch. */
+function sheet(x0, y0, x1, y1, z) {
+  return [
+    [
+      [x0, y0, z],
+      [x1, y0, z],
+      [x0, y1, z],
+    ],
+    [
+      [x0, y1, z],
+      [x1, y0, z],
+      [x1, y1, z],
+    ],
+    [
+      [x0, y0, z],
+      [x0, y1, z],
+      [x1, y1, z],
+    ],
+    [
+      [x1, y0, z],
+      [x0, y0, z],
+      [x1, y1, z],
+    ],
+  ];
+}
+
+/** The mesh the markers ask for; by default the bounding box. */
+function meshFor(min, max) {
+  // An open box: the top face is missing.
+  if (has("open")) return box(min, max).filter((_, i) => i !== 2 && i !== 3);
+  // Two cubes that share only one edge.
+  if (has("edgecontact")) return [...box([0, 0, 0], [10, 10, 10]), ...box([10, 10, 0], [20, 20, 10])];
+  // Two touching faces at different heights: an overlap check where parts only touch.
+  if (has("touching2")) return [...sheet(0, 0, 20, 20, 10), ...sheet(0, 0, 20, 20, 30)];
+  // One touching face next to a real overlap.
+  if (has("overlapmix")) return [...box([0, 0, 0], [2, 2, 2]), ...sheet(10, 0, 30, 20, 5)];
+  if (max[2] - min[2] === 0) return sheet(min[0], min[1], max[0], max[1], min[2]);
+  return box(min, max);
+}
+
+function stl(tris) {
   const buf = Buffer.alloc(84 + tris.length * 50);
   buf.writeUInt32LE(tris.length, 80);
   tris.forEach((t, i) => {
@@ -163,4 +209,71 @@ function boxStl(min, max) {
     });
   });
   return buf;
+}
+
+/** A 3MF as a zip with stored (uncompressed) entries and indexed vertices. */
+function threeMf(tris) {
+  const index = new Map();
+  const verts = [];
+  const faces = tris.map((t) =>
+    t.map((p) => {
+      const key = p.join(",");
+      if (!index.has(key)) {
+        index.set(key, verts.length);
+        verts.push(p);
+      }
+      return index.get(key);
+    }),
+  );
+  const model = [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    '<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">',
+    '<resources><object id="1" type="model"><mesh><vertices>',
+    ...verts.map(([x, y, z]) => `<vertex x="${x}" y="${y}" z="${z}" />`),
+    "</vertices><triangles>",
+    ...faces.map(([a, b, c]) => `<triangle v1="${a}" v2="${b}" v3="${c}" />`),
+    '</triangles></mesh></object></resources><build><item objectid="1"/></build></model>',
+  ].join("\n");
+  return zip([
+    ["[Content_Types].xml", '<?xml version="1.0"?><Types/>'],
+    ["3D/3dmodel.model", model],
+  ]);
+}
+
+function zip(files) {
+  const locals = [];
+  const centrals = [];
+  let offset = 0;
+  for (const [name, text] of files) {
+    const data = Buffer.from(text);
+    const nameBuf = Buffer.from(name);
+    const crc = crc32(data);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(nameBuf.length, 26);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt32LE(crc, 16);
+    central.writeUInt32LE(data.length, 20);
+    central.writeUInt32LE(data.length, 24);
+    central.writeUInt16LE(nameBuf.length, 28);
+    central.writeUInt32LE(offset, 42);
+    locals.push(local, nameBuf, data);
+    centrals.push(central, nameBuf);
+    offset += 30 + nameBuf.length + data.length;
+  }
+  const dir = Buffer.concat(centrals);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(files.length, 8);
+  end.writeUInt16LE(files.length, 10);
+  end.writeUInt32LE(dir.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, dir, end]);
 }

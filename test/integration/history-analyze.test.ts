@@ -171,18 +171,42 @@ describe("analyze_design", () => {
     expect(bad.text).toContain('Unknown printer "nope"');
   });
 
-  it("warns about a floating part and says when the mesh was not checked", async () => {
+  it("warns about a floating part and an open mesh, checked on the mesh itself", async () => {
     await mcp.call("update_design", {
       name: "part",
-      code: `${CODE}// FAKE:minz=3\n// FAKE:nonmanifold\n`,
+      code: `${CODE}// FAKE:minz=3\n// FAKE:open\n// FAKE:nonmanifold\n`,
       preview: false,
     });
     const r = await mcp.call("analyze_design", { name: "part" });
-    expect(r.text).toContain("Mesh: one object without boolean operations, 12 facets;");
+    // OpenSCAD's summary has no "simple" flag here; the mesh says it is open.
+    expect(r.text).toContain("Mesh: OPEN mesh");
+    expect(r.text).toContain("The mesh is NOT a closed solid: 4 edges belong to one face only");
     expect(r.text).toContain("The part starts at z = 3 mm, above the bed.");
     expect(r.data).toMatchObject({
-      closed_solid: null,
-      geometry_warnings: [expect.stringContaining("above the bed")],
+      closed_solid: false,
+      open_edges: 4,
+      geometry_warnings: [
+        expect.stringContaining("NOT a closed solid"),
+        expect.stringContaining("above the bed"),
+      ],
+    });
+  });
+
+  it("checks a single object without boolean operations as a closed solid", async () => {
+    await mcp.call("update_design", { name: "part", code: `${CODE}// FAKE:nonmanifold\n`, preview: false });
+    const r = await mcp.call("analyze_design", { name: "part" });
+    expect(r.text).toContain("Mesh: closed solid, volume 6000 mm³");
+    expect(r.data).toMatchObject({ closed_solid: true, volume_mm3: 6000, bodies: 1 });
+  });
+
+  it("warns about solids that touch along an edge only, also in a 3MF export", async () => {
+    await mcp.call("update_design", { name: "part", code: `${CODE}// FAKE:edgecontact\n`, preview: false });
+    const r = await mcp.call("export_design", { name: "part" });
+    expect(r.text).toContain("1 edge is shared by 4 or more faces, at X 10, Y 10, Z 0 … 10");
+    expect(r.data).toMatchObject({
+      closed_solid: true,
+      non_manifold_edges: 1,
+      geometry_warnings: [expect.stringContaining("shared by 4 or more faces")],
     });
   });
 
@@ -194,18 +218,52 @@ describe("analyze_design", () => {
     expect(r.data).toMatchObject({ ok: false });
   });
 
-  it("calls a variant without thickness touching, not overlapping", async () => {
+  it("calls a variant without volume touching, not overlapping", async () => {
     await mcp.call("update_design", {
       name: "part",
       code: "show_overlap = false; // FAKE:size=61,61,0\n",
       preview: false,
     });
     const r = await mcp.call("analyze_design", { name: "part", params: { show_overlap: true } });
-    expect(r.text).toContain("Touching only: the result is 0 mm thick in Z, a face and not a volume.");
-    expect(r.data).toMatchObject({ touching_only: true });
-    // Without overrides a flat model is just measured.
+    expect(r.text).toContain(
+      "Touching only: the result has no volume, 1 face where parts meet (3721 mm² of contact)",
+    );
+    expect(r.text).not.toContain("above the bed");
+    expect(r.data).toMatchObject({ touching_only: true, overlap_volume_mm3: 0, contact_area_mm2: 3721 });
+    // Without overrides a flat model is a fault: a face without thickness.
     const plain = await mcp.call("analyze_design", { name: "part" });
     expect(plain.text).not.toContain("Touching only");
+    expect(plain.text).toContain("1 face without thickness");
+  });
+
+  it("decides touching by volume, not by the bounding box: faces at two heights still only touch", async () => {
+    await mcp.call("update_design", {
+      name: "part",
+      code: "show_overlap = false;\n// FAKE:touching2\n// FAKE:size=20,20,20\n",
+      preview: false,
+    });
+    const r = await mcp.call("analyze_design", {
+      name: "part",
+      variants: [{ label: "two contact faces", params: { show_overlap: true } }],
+    });
+    expect(r.text).toContain(
+      "Touching only: the result has no volume, 2 faces where parts meet (800 mm² of contact)",
+    );
+    expect(r.data!.variants).toMatchObject([{ touching_only: true, overlap_volume_mm3: 0 }]);
+  });
+
+  it("shows a real overlap next to contact faces with its volume", async () => {
+    await mcp.call("update_design", {
+      name: "part",
+      code: "show_overlap = false;\n// FAKE:overlapmix\n",
+      preview: false,
+    });
+    const r = await mcp.call("analyze_design", { name: "part", params: { show_overlap: true } });
+    expect(r.text).toContain(
+      "Volume and contact faces: 1 body with volume, 8 mm³ in total (8 mm³ at X 0 … 2, Y 0 … 2, Z 0 … 2)",
+    );
+    expect(r.data).toMatchObject({ overlap_volume_mm3: 8, touching_faces: 1, contact_area_mm2: 400 });
+    expect(r.data).not.toHaveProperty("touching_only");
   });
 
   it("reports a variant without geometry as empty: an overlap check that finds nothing", async () => {

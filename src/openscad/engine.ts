@@ -3,6 +3,9 @@ import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/p
 import os from "node:os";
 import path from "node:path";
 import type { Config } from "../config.js";
+import { MAX_MESH_BYTES, readMesh } from "../mesh/read.js";
+import type { Mesh } from "../mesh/stl.js";
+import { inspectMesh, type MeshCheck } from "../mesh/topology.js";
 import { scratchName } from "../workspace/designs.js";
 import { type DesignPaths, scadDir, scadFileName } from "../workspace/paths.js";
 import {
@@ -251,12 +254,14 @@ export interface Geometry {
   facets?: number;
   vertices?: number;
   /**
-   * true: the boolean engine (Manifold) built a closed solid. undefined: the model is a single
-   * object that never went through a boolean operation, so OpenSCAD did not check it (verified with
-   * 2026.10: even a lone `cube(10)` comes back without the "simple" flag). An open mesh inside a
-   * boolean operation makes OpenSCAD print ERROR lines, which fail the run.
+   * Whether the surface is closed. From the written mesh when it was read (`check`); otherwise from
+   * OpenSCAD's summary, which sets it only for the result of a boolean operation (verified with
+   * 2026.10: even a lone `cube(10)` comes back without the "simple" flag), so undefined means
+   * unchecked there.
    */
   closed?: boolean;
+  /** The checks on the written mesh; missing when the file was too large to read. */
+  check?: MeshCheck;
 }
 
 export interface BuildOutcome {
@@ -266,6 +271,8 @@ export interface BuildOutcome {
   /** The written file; present only when the build succeeded. */
   file?: string;
   bytes?: number;
+  /** The mesh of the written file, when it was read. */
+  mesh?: Mesh;
 }
 
 type Vec3 = [number, number, number];
@@ -337,7 +344,17 @@ export async function buildModel(
       return { report: annotate(report, design), ...(geometry ? { geometry } : {}) };
     }
     await rename(partial, opts.out);
-    return { report: annotate(report, design), geometry, file: opts.out, bytes: size };
+    const outcome: BuildOutcome = { report: annotate(report, design), geometry, file: opts.out, bytes: size };
+    if (geometry && size <= MAX_MESH_BYTES) {
+      // The written mesh is the truth: OpenSCAD's summary checks closedness only after a boolean.
+      const mesh = await readMesh(opts.out, opts.format).catch(() => undefined);
+      if (mesh) {
+        const check = inspectMesh(mesh);
+        outcome.mesh = mesh;
+        outcome.geometry = { ...geometry, closed: check.closed, check, vertices: check.vertices };
+      }
+    }
+    return outcome;
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }

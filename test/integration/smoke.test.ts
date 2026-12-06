@@ -262,12 +262,13 @@ difference() {
     await mcp.call("create_design", { name: "smoke mushroom", code, preview: false });
     const r = await mcp.call("analyze_design", { name: "smoke-mushroom" });
     // The cap's underside, a ring of π (20² − 5²) mm², and the top of the hole; not the chamfer.
+    // Mushroom and block are separate bodies, so each region names its body.
     expect(r.text).toContain("2 regions");
     expect(r.text).toMatch(
-      /- 117\d\.\d+ mm², flat \(a ceiling\), z = 20, X -20 … 20, Y -20 … 20, narrowest 40 mm/,
+      /- body 1: 117\d\.\d+ mm², flat \(a ceiling\), z = 20, X -20 … 20, Y -20 … 20, narrowest 40 mm/,
     );
     expect(r.text).toMatch(
-      /- \d+(\.\d+)? mm², sloped, up to \d+° from vertical, z [\d.]+ … [\d.]+, X 30 … [\d.]+, Y -1\.77 … 1\.77, narrowest 3\.54 mm/,
+      /- body 2: \d+(\.\d+)? mm², sloped, up to \d+° from vertical, z [\d.]+ … [\d.]+, X 30 … [\d.]+, Y -1\.77 … 1\.77, narrowest 3\.54 mm/,
     );
     expect(r.text).toContain("The print orientation in the code says no supports");
   });
@@ -362,6 +363,85 @@ knuckle_b();
     expect(r.text).toContain(
       '"axis" along X through (0, 0, 3): solid 11.8 (-10 … 1.8), empty 0.57 (1.8 … 2.37), solid 7.63 (2.37 … 10)',
     );
+  });
+
+  // The faults found in the A/B test of December 2026, with the designs it reproduced them with.
+  it("checks the mesh itself: a lone polyhedron, open or closed, and a rotate_extrude", async () => {
+    const code = `size = 10;
+open_top = false;
+shape = "poly"; // [poly, ring]
+faces = open_top
+  ? [[0,1,2,3],[4,5,1,0],[5,6,2,1],[6,7,3,2],[7,4,0,3]]
+  : [[0,1,2,3],[4,5,1,0],[7,6,5,4],[5,6,2,1],[6,7,3,2],[7,4,0,3]];
+if (shape == "ring") rotate_extrude($fn = 48) translate([20, 0]) square([3, 5]);
+else polyhedron([[0,0,0],[size,0,0],[size,size,0],[0,size,0],[0,0,size],[size,0,size],[size,size,size],[0,size,size]], faces);
+`;
+    await mcp.call("create_design", { name: "smoke closed", code, preview: false });
+    const r = await mcp.call("analyze_design", {
+      name: "smoke-closed",
+      variants: [
+        { label: "closed", params: {} },
+        { label: "open", params: { open_top: true } },
+        { label: "ring", params: { shape: "ring" } },
+      ],
+    });
+    const [closed, open, ring] = r.data!.variants as Record<string, unknown>[];
+    expect(closed).toMatchObject({ closed_solid: true, volume_mm3: 1000 });
+    expect(open).toMatchObject({ closed_solid: false, open_edges: 4 });
+    expect(ring).toMatchObject({ closed_solid: true });
+    expect(r.text).toContain("The mesh is NOT a closed solid: 4 edges belong to one face only");
+    const exported = await mcp.call("export_design", { name: "smoke-closed", params: { open_top: true } });
+    expect(exported.data).toMatchObject({ closed_solid: false });
+  });
+
+  it("warns about solids that touch along an edge only, in STL and 3MF", async () => {
+    const code =
+      "block_size = 10;\nunion() {\n  cube(block_size);\n  translate([block_size, block_size, 0]) cube(block_size);\n}\n";
+    await mcp.call("create_design", { name: "smoke edge contact", code, preview: false });
+    for (const format of ["stl", "3mf"]) {
+      const r = await mcp.call("export_design", { name: "smoke-edge-contact", format });
+      expect(r.text, format).toContain("1 edge is shared by 4 or more faces, at X 10, Y 10, Z 0 … 10");
+      expect(r.data, format).toMatchObject({ closed_solid: true, non_manifold_edges: 1, volume_mm3: 2000 });
+    }
+  });
+
+  it("calls touching faces touching, at two heights and tilted, by their volume", async () => {
+    const code = `mode = "one"; // [one, two, tilted, overlap]
+module touching_pair() intersection() { cube([20, 20, 10]); translate([0, 0, 10]) cube([20, 20, 10]); }
+if (mode == "one") touching_pair();
+else if (mode == "two") union() { touching_pair(); translate([0, 0, 20]) touching_pair(); }
+else if (mode == "tilted") rotate([30, 0, 0]) touching_pair();
+else union() { touching_pair(); translate([40, 0, 0]) intersection() { cube(20); translate([18, 0, 0]) cube(20); } }
+`;
+    await mcp.call("create_design", { name: "smoke touching", code, preview: false });
+    const r = await mcp.call("analyze_design", {
+      name: "smoke-touching",
+      variants: [
+        { label: "one", params: { mode: "one" } },
+        { label: "two", params: { mode: "two" } },
+        { label: "tilted", params: { mode: "tilted" } },
+        { label: "overlap", params: { mode: "overlap" } },
+      ],
+    });
+    const [one, two, tilted, overlap] = r.data!.variants as Record<string, unknown>[];
+    expect(one).toMatchObject({ touching_only: true, contact_area_mm2: 400 });
+    expect(two).toMatchObject({ touching_only: true, contact_area_mm2: 800 });
+    expect(tilted).toMatchObject({ touching_only: true });
+    // A 2 mm overlap beside the contact face shows with its volume. (Where a contact face runs
+    // into a solid, Manifold drops it from the union: verified with 2026.10.)
+    expect(overlap).toMatchObject({ overlap_volume_mm3: 800, touching_faces: 1 });
+    expect(overlap).not.toHaveProperty("touching_only");
+  });
+
+  it("does not count the stairs of the reference's rounded_extrude chamfer as overhangs", async () => {
+    const module = /module rounded_extrude[\s\S]*?\n}\n/.exec(OPENSCAD_REFERENCE)![0];
+    const code = `${module}rounded_extrude(20, 1.5) offset(r = 1.5) offset(delta = -1.5) difference() { square([60, 30], center = true); square([40, 10], center = true); }\n`;
+    await mcp.call("create_design", { name: "smoke stairs", code, preview: false });
+    const r = await mcp.call("analyze_design", { name: "smoke-stairs" });
+    expect(r.text).toContain(
+      "Overhangs (faces more than 45° from vertical that point down and are not on the bed): none.",
+    );
+    expect(r.text).toMatch(/Not counted: \d+ small ledges/);
   });
 
   it("renders every BOSL2 snippet of the library notes as a valid solid", async () => {

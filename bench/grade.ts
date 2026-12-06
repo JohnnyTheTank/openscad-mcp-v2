@@ -11,7 +11,7 @@ import path from "node:path";
 import type { Config } from "../src/config.js";
 import { buildModel, type Geometry, parseSummary, readParameters } from "../src/openscad/engine.js";
 import { runOpenScad } from "../src/openscad/run.js";
-import { flatAxis, isEmptyModel } from "../src/tools/analyze.js";
+import { contactOf, isEmptyModel } from "../src/tools/analyze.js";
 import { describeGeometry } from "../src/tools/geometry.js";
 import { readDesign } from "../src/workspace/designs.js";
 import { topLevelAssignments } from "../src/workspace/params.js";
@@ -93,8 +93,13 @@ export function evaluate(task: Task, facts: DesignFacts | undefined, toolsByTurn
 
   add("design", "a design exists", !!facts, facts ? facts.design : "no design in the workspace");
   add("valid", "full render without errors", !!facts?.ok, facts?.errors.slice(0, 2).join(" | ") ?? "");
-  // Unchecked single objects pass: an open mesh inside a boolean operation fails the render instead.
-  add("closed", "closed solid", !!g, g ? (g.closed ? "" : "single object, not checked") : "no geometry");
+  // The mesh is checked edge by edge; a model too large to read passes unchecked.
+  add(
+    "closed",
+    "closed solid",
+    !!g && g.closed !== false,
+    g ? (g.closed === undefined ? "not checked" : g.closed ? "" : "open mesh") : "no geometry",
+  );
   add(
     "on_bed",
     "lowest point on z = 0",
@@ -270,7 +275,8 @@ async function overlap(
   const size = built.geometry.size.map(mm).join(" × ");
   return {
     label: check.label,
-    actual: flatAxis(built.geometry.size) ? "touching" : "overlap",
+    // The same rule as analyze_design: a result whose bodies all lack volume is touching faces.
+    actual: contactOf(built.geometry).touchingOnly ? "touching" : "overlap",
     detail: `${size} mm`,
   };
 }
