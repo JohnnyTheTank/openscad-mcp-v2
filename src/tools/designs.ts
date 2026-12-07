@@ -1,4 +1,5 @@
 /** Design tools: list, create, update, read, validate. */
+import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import type { ServerContext } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { UserError } from "../errors.js";
@@ -29,7 +30,7 @@ import {
 } from "../workspace/designs.js";
 import { scadDir } from "../workspace/paths.js";
 import { outsideReads, outsideReadsNote } from "../workspace/reads.js";
-import { duration, type Image, READ, result, safe, type ToolEnv, WRITE } from "./util.js";
+import { duration, type Image, READ, result, safe, type ToolEnv, VIEWER_META, WRITE } from "./util.js";
 
 /** For code that was not written through this server: a linked file, often from somewhere else. */
 export const DATA_NOTE =
@@ -220,12 +221,13 @@ export function registerDesignTools(env: ToolEnv) {
     }),
   );
 
-  server.registerTool(
+  registerAppTool(
+    server,
     "create_design",
     {
       title: "Create a design",
       description:
-        "OpenSCAD: saves new SCAD code as a design (version 1), validates it with OpenSCAD and returns errors, warnings and echo output with the affected source lines. A valid design comes back with an image of the rendered model: isometric, or the sides listed in `views`. Fails when the name is taken.",
+        "OpenSCAD: saves new SCAD code as a design (version 1), validates it with OpenSCAD and returns errors, warnings and echo output with the affected source lines. A valid design comes back with an image of the rendered model: isometric, or the sides listed in `views`. In clients that render MCP Apps the result also opens the interactive 3D viewer of show_model. Fails when the name is taken.",
       inputSchema: z.object({
         name: designName,
         code: z.string().min(1).describe("Complete OpenSCAD source of the design."),
@@ -238,6 +240,7 @@ export function registerDesignTools(env: ToolEnv) {
         views: previewViewsArg,
       }),
       annotations: WRITE,
+      _meta: VIEWER_META,
     },
     safe(async ({ name, code, description, preview, views }, ctx) => {
       await ensureWorkspace(config);
@@ -254,12 +257,13 @@ export function registerDesignTools(env: ToolEnv) {
     }),
   );
 
-  server.registerTool(
+  registerAppTool(
+    server,
     "update_design",
     {
       title: "Update a design",
       description:
-        "OpenSCAD: changes a design and saves the result as a new version, either with `edits` (exact text replacements, the rest of the code stays untouched) or with the complete new `code`. Validates like create_design and returns an image of the rendered model when the code is valid. Earlier versions stay available.",
+        "OpenSCAD: changes a design and saves the result as a new version, either with `edits` (exact text replacements, the rest of the code stays untouched) or with the complete new `code`. Validates like create_design and returns an image of the rendered model when the code is valid; in clients that render MCP Apps the result also opens the 3D viewer. Earlier versions stay available.",
       inputSchema: z.object({
         name: designName,
         edits: z
@@ -283,6 +287,7 @@ export function registerDesignTools(env: ToolEnv) {
         views: previewViewsArg,
       }),
       annotations: WRITE,
+      _meta: VIEWER_META,
     },
     safe(async ({ name, edits, code, note, preview, views }, ctx) => {
       if ((edits === undefined) === (code === undefined)) {

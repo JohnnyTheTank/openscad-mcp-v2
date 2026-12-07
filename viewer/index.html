@@ -99,9 +99,26 @@
   .param.fixed .value { white-space: normal; text-align: right; }
   fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
   fieldset:disabled { opacity: 0.55; }
+  .params-box[hidden] { display: none; }
+  .params-box summary {
+    display: flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; user-select: none;
+    color: var(--sub); font-weight: var(--font-weight-semibold, 600); padding: 2px 0;
+  }
+  .params-box summary::-webkit-details-marker { display: none; }
+  .params-box summary::before {
+    content: ""; width: 6px; height: 6px; margin: 0 3px 0 1px; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+    transform: rotate(-45deg); transition: transform 0.15s;
+  }
+  .params-box[open] summary::before { transform: rotate(45deg); }
+  .params-box summary:hover { color: var(--ink); }
+  .params-box summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+  .params-box[open] summary { margin-bottom: 2px; }
   .status { margin-top: 8px; color: var(--faint); font-size: 12px; min-height: 16px; }
   .status.error { color: var(--danger); white-space: pre-wrap; font-family: var(--mono); font-size: 11.5px; }
-  .empty { color: var(--sub); padding: 4px 0; }
+  .status:empty { display: none; }
+  .params-box[hidden] + .status { margin-top: 0; }
+  /* Nothing to show below the model: no parameters and no message. */
+  .panel:has(> .params-box[hidden]):has(> .status:empty) { display: none; }
 </style>
 </head>
 <body>
@@ -128,7 +145,10 @@
     <div class="overlay" id="overlay"><div class="pill"><div class="spinner"></div><span id="overlay-text">Rendering…</span></div></div>
   </div>
   <div class="panel">
-    <fieldset id="fields"><div class="params" id="params"></div></fieldset>
+    <details class="params-box" id="params-box">
+      <summary id="params-summary">Parameters</summary>
+      <fieldset id="fields"><div class="params" id="params"></div></fieldset>
+    </details>
     <div class="status" id="status"></div>
   </div>
 </div>

@@ -1,5 +1,17 @@
 # Changelog — openscad-mcp-v2
 
+## Unreleased
+
+### Changed
+
+- The 3D viewer opens on its own whenever a model is created or changed: `create_design`, `update_design`, `set_parameters` and `restore_version` carry the viewer link (`_meta.ui.resourceUri`) like `show_model`. Their results are unchanged, images included, so clients without MCP Apps behave as before; results with images still carry no `structuredContent`, and the viewer takes the design name from the tool input. A failed call or code that does not render shows its message in the viewer, and no mesh is requested.
+- The Customizer parameters in the viewer sit in a "Parameters (N)" box that starts closed; the side-by-side layout applies only while it is open. Errors stay visible below it.
+- `viewer_mesh` shares one render among viewers asking for the same state of a design (the last three, keyed by file, version and code); the reload button renders again.
+
+### Fixed
+
+- A viewer whose mesh request never reaches the server (seen in Claude Desktop's Code tab) no longer shows "Loading…" for good: after 60 s it says that the model did not arrive and points to the reload button. Every `viewer_mesh` call is logged to stderr (`[openscad-mcp-v2] viewer_mesh <name> v<version>: ok/err, <ms> ms`), so the host's MCP log shows whether it arrived.
+
 ## 1.5.0 — 2026-12-06
 
 ### Added
