@@ -65,7 +65,7 @@ You open the 3MF in Bambu Studio, OrcaSlicer or PrusaSlicer and print it.
 - **Checks its own work.** OpenSCAD errors come back with file, line and the source around it; failed `assert()`s and missing modules count as errors, although OpenSCAD itself only warns.
 - **Sees the part.** Every save returns a rendered image of the sides you ask for; `render_views` shows any side and cuts the part open. The client compares the image with your request and fixes what is off.
 - **Measures what images can't show.** `measure_design` reads wall thicknesses, hole sizes and the gap between a lid and its rim or between hinge knuckles off the rendered model, in millimetres.
-- **Turn it in the chat.** `show_model` opens an interactive 3D viewer right in the conversation, in clients that render MCP Apps (Claude Desktop and claude.ai, VS Code, Goose): drag to turn, scroll to zoom, and the Customizer parameters as sliders, switches and lists. A moved slider is saved as a new version and the part renders again. Other clients get an image.
+- **Turn it in the chat.** An interactive 3D viewer opens right in the conversation whenever a model is created or changed (`create_design`, `update_design`, `set_parameters`, `restore_version`) and on `show_model`, in clients that render MCP Apps (Claude Desktop and claude.ai, VS Code, Goose): drag to turn, scroll to zoom, and the Customizer parameters as sliders, switches and lists under a collapsed "Parameters" box. A moved slider is saved as a new version and the part renders again. Other clients get an image.
 - **Live in OpenSCAD.** `open_in_openscad` opens the design in your OpenSCAD window, which follows every change. Edits you make there are noticed and kept.
 - **Works on your files too.** `link_file` takes an existing `.scad` file, such as the one open in OpenSCAD right now, and edits it where it is, with the same versions and checks.
 - **Never loses a state.** Every save is a version; going back adds a new one.
@@ -446,15 +446,15 @@ A single call can name another one: `printer: "x1c"` or `printer: "300x300x400"`
 | `list_designs` | Designs with latest version and time of change |
 | `find_scad_files` | The files OpenSCAD opened last (the first is usually the one open now), or the `.scad` files in a folder |
 | `link_file` | Makes an existing `.scad` file a design that is edited where it is; version 1 keeps it as it was |
-| `create_design` | Saves new code as version 1, validates it, returns errors with source lines and an image (isometric, or the sides listed in `views`) |
-| `update_design` | Targeted text edits or complete new code, as a new version; validates and returns an image (`views` like `create_design`) |
+| `create_design` | Saves new code as version 1, validates it, returns errors with source lines and an image (isometric, or the sides listed in `views`); opens the 3D viewer in clients with MCP Apps |
+| `update_design` | Targeted text edits or complete new code, as a new version; validates and returns an image (`views` like `create_design`) and opens the 3D viewer |
 | `get_design` | Current code (or an old version) with its parameters |
 | `validate_design` | Errors, warnings and echo output of the file as it is on disk |
 | `render_views` | Images from `iso`, `iso_back`, `front`, `back`, `left`, `right`, `top`, `bottom` (rendered top and bottom views shaded by height, so stacked parts show); optional parameter overrides; `section` cuts the model open at a plane, cut faces in orange; `assembly: true` shows every `asm_` part and `ref_` object of the `part` parameter together, each in its own colour, also cut open |
-| `show_model` | Interactive 3D viewer of the rendered model in the chat (MCP Apps): turn and zoom, parameters as sliders, checkboxes and lists; a change is saved through `set_parameters` as a new version and the model renders again. Clients without MCP Apps get an image |
+| `show_model` | Interactive 3D viewer of the rendered model in the chat (MCP Apps): turn and zoom, parameters as sliders, checkboxes and lists; a change is saved through `set_parameters` as a new version and the model renders again. The tools that create or change a model open the same viewer. Clients without MCP Apps get an image |
 | `open_in_openscad` | Shows the design in the OpenSCAD window, which then follows every change |
-| `list_versions`, `restore_version` | History, and going back (a restore is a new version) |
-| `set_parameters` | Lists the customizer parameters, or changes their values in the file (and widens a slider range that does not reach a new value) |
+| `list_versions`, `restore_version` | History, and going back (a restore is a new version, shown in the 3D viewer) |
+| `set_parameters` | Lists the customizer parameters, or changes their values in the file (and widens a slider range that does not reach a new value); opens the 3D viewer |
 | `analyze_design` | Real size, bounding box, volume, closed-solid check on the mesh itself (holes, flipped faces, solids that touch along an edge only), bed contact, fit per printer, overhangs steeper than 45° (area, position, narrowest width, per body), without the stairs of stepped chamfers; with parameter overrides an overlap check answers "Empty", "Touching only" or the volume of the overlap; `variants` checks up to 4 poses in one call; `orientations: true` compares the six sides on the bed (overhang area, bed contact, size) from the same render and names the `rotate()` with the least overhang |
 | `check_parameters` | Renders the design with each number parameter at the ends of its Customizer range (±10 % without one), one at a time: failed `assert()`s with their message, empty or open models, walls thinner than `min_wall` (sampled with rays from the surface), and parameters that change nothing |
 | `check_assembly` | Renders every `asm_<name>` value of the `part` parameter (a part in its position of use) and every `ref_<name>` value (the user's object, such as a desk top or a jar) and checks each pair: overlap in mm³ and where, touching with the contact area, or apart with the nearest gap; `variants` checks up to 4 poses in one call |
@@ -462,7 +462,7 @@ A single call can name another one: `printer: "x1c"` or `printer: "300x300x400"`
 | `export_design` | 3MF (default) or binary STL into the design's `exports/` folder, with path, size and fit, named after the `part` value it draws; `parts: true` writes one file each for the print plate, every part and every `asm_` part (in its position of use) from the design's `part` parameter, `parts: ["lid"]` the values listed; `ref_` values are never exported |
 | `record_learning`, `list_learnings`, `forget_learning` | Lessons for later designs: your corrections and preferences, techniques that failed or worked |
 
-Resources: `openscad://guidelines/3d-printing`, `openscad://guidelines/openscad-reference`, `openscad://guidelines/libraries`, `openscad://guidelines/learnings`, `openscad://design/{name}`, and the viewer page `ui://openscad-mcp-v2/viewer.html` (MCP Apps; it calls the app-only tool `viewer_mesh`, which hosts with MCP Apps keep away from the model). Prompts: `new_design`, `refine_design`.
+Resources: `openscad://guidelines/3d-printing`, `openscad://guidelines/openscad-reference`, `openscad://guidelines/libraries`, `openscad://guidelines/learnings`, `openscad://design/{name}`, and the viewer page `ui://openscad-mcp-v2/viewer.html` (MCP Apps; it calls the app-only tool `viewer_mesh`, which hosts with MCP Apps keep away from the model and which logs every call to stderr, so the host's MCP log shows whether the viewer's request arrived). Prompts: `new_design`, `refine_design`.
 
 ### What counts as an error
 

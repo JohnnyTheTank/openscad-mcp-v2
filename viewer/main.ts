@@ -1,8 +1,10 @@
 /**
- * The 3D viewer of show_model, running in the host's sandboxed iframe (MCP Apps).
+ * The 3D viewer, running in the host's sandboxed iframe (MCP Apps). show_model opens it, and so do
+ * create_design, update_design, set_parameters and restore_version with their results.
  *
- * show_model's result names the design; the mesh comes from the app-only tool viewer_mesh, and a
- * changed parameter is saved with set_parameters (without images), then the mesh is loaded again.
+ * The tool result or its input names the design; the mesh comes from the app-only tool
+ * viewer_mesh, and a changed parameter is saved with set_parameters (without images), then the
+ * mesh is loaded again.
  * Bundled with three.js and the App bridge into one HTML file by scripts/build-viewer.ts: hosts
  * block scripts from other origins.
  */
@@ -58,6 +60,8 @@ const canvas = $<HTMLCanvasElement>("canvas");
 const nameEl = $<HTMLElement>("name");
 const metaEl = $<HTMLElement>("meta");
 const paramsEl = $<HTMLDivElement>("params");
+const paramsBox = $<HTMLDetailsElement>("params-box");
+const paramsSummary = $<HTMLElement>("params-summary");
 const fields = $<HTMLFieldSetElement>("fields");
 const statusEl = $<HTMLDivElement>("status");
 const overlay = $<HTMLDivElement>("overlay");
@@ -108,10 +112,13 @@ function resize() {
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
-  viewerEl.classList.toggle("wide", viewerEl.clientWidth >= 720 && paramsEl.childElementCount > 0);
+  // Side by side only while the parameters are open: a closed box would leave an empty column.
+  viewerEl.classList.toggle("wide", viewerEl.clientWidth >= 720 && params.length > 0 && paramsBox.open);
   draw();
 }
 new ResizeObserver(resize).observe(viewerEl);
+// Opening or closing the parameters changes the page height; the App reports it to the host.
+paramsBox.addEventListener("toggle", () => resize());
 
 /** A bed grid around the part: 10 mm cells, a bolder line every 50 mm. */
 function makeGrid() {
@@ -221,6 +228,8 @@ let design: string | undefined;
 let version: number | undefined;
 let params: Param[] = [];
 let loadedOnce = false;
+/** The last load failed: the status shows why, and the reload button joins a running render. */
+let failed = false;
 let busy = false;
 const changes: string[] = [];
 
@@ -255,7 +264,9 @@ fullscreenBtn.addEventListener("click", async () => {
   if (res?.mode) setDisplayMode(res.mode);
 });
 
-$("reload").addEventListener("click", () => void loadMesh(false));
+// A shown model is rendered again (an included file may have changed); after a failure the
+// request joins a render that is still running on the server.
+$("reload").addEventListener("click", () => void loadMesh(false, loadedOnce && !failed));
 
 const textOf = (r: { content?: ToolResult["content"] }) =>
   (r.content ?? [])
@@ -277,16 +288,51 @@ function setBusy(on: boolean, text = "Rendering…") {
 
 const fmt = (n: number) => String(Math.round(n * 100) / 100);
 
-async function loadMesh(refit: boolean) {
+/**
+ * How long the viewer waits for viewer_mesh. A host that does not pass the request on to the
+ * server never answers (seen in Claude Desktop's Code tab); without a limit the viewer would show
+ * "Loading…" for good. The server keeps rendering, and the reload button joins that render.
+ */
+const MESH_TIMEOUT_MS = 60_000;
+
+class Timeout extends Error {}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Timeout()), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+/** Shows that no model is there, keeping one that was loaded before. */
+function showFailure(text: string) {
+  failed = true;
+  setStatus(text, true);
+  if (!loadedOnce) metaEl.textContent = "No model";
+}
+
+async function loadMesh(refit: boolean, fresh = false) {
   if (!design) return;
   setBusy(true);
   try {
-    const r = await app.callServerTool({ name: "viewer_mesh", arguments: { name: design } });
+    const r = await withTimeout(
+      app.callServerTool(
+        { name: "viewer_mesh", arguments: { name: design, ...(fresh ? { fresh: true } : {}) } },
+        // The SDK's own limit would end the request first, with a less helpful message.
+        { timeout: MESH_TIMEOUT_MS + 5_000 },
+      ),
+      MESH_TIMEOUT_MS,
+    );
     if (r.isError) {
-      setStatus(textOf(r), true);
+      showFailure(textOf(r));
       return;
     }
     const data = r.structuredContent as unknown as MeshResult;
+    const recovered = failed;
+    failed = false;
+    design = data.name;
+    nameEl.textContent = data.name;
     version = data.version;
     params = data.parameters ?? [];
     showMesh(data.mesh, refit || !loadedOnce);
@@ -294,9 +340,14 @@ async function loadMesh(refit: boolean) {
     const [x, y, z] = data.size_mm;
     metaEl.textContent = `v${version} · ${fmt(x)} × ${fmt(y)} × ${fmt(z)} mm · ${data.mesh.triangles.toLocaleString("en")} triangles`;
     renderParams();
-    if (!statusEl.classList.contains("error") || refit) setStatus(statusEl.textContent ?? "");
+    if (recovered) setStatus("");
+    else if (!statusEl.classList.contains("error") || refit) setStatus(statusEl.textContent ?? "");
   } catch (e) {
-    setStatus(`The viewer could not load the model: ${(e as Error).message}`, true);
+    showFailure(
+      e instanceof Timeout
+        ? `The model did not arrive within ${MESH_TIMEOUT_MS / 1000} s: the host did not pass the viewer's request on to the server, or the render takes longer. Try the reload button (top right).`
+        : `The viewer could not load the model: ${(e as Error).message}`,
+    );
   } finally {
     setBusy(false);
   }
@@ -437,12 +488,9 @@ function control(p: Param): HTMLElement {
 
 function renderParams() {
   paramsEl.replaceChildren();
-  if (!params.length) {
-    const empty = document.createElement("div");
-    empty.className = "empty";
-    empty.textContent = "This design has no Customizer parameters.";
-    paramsEl.append(empty);
-  }
+  // Closed until the user opens it: the model is what the viewer is for.
+  paramsBox.hidden = !params.length;
+  paramsSummary.textContent = `Parameters (${params.length})`;
   const groups = new Set(params.map((p) => p.group ?? ""));
   let current: string | undefined;
   for (const p of params) {
@@ -467,16 +515,21 @@ app.ontoolinput = ({ arguments: args }) => {
   }
 };
 
+/**
+ * The result of the tool that opened the viewer. Results with images (a save with its preview)
+ * carry no structuredContent, so the design name may come from the tool input alone. A failed
+ * call, or a save whose code does not render (`ok: false`), shows its text and loads no mesh.
+ */
 app.ontoolresult = (r) => {
-  if (r.isError) {
-    setBusy(false);
-    setStatus(textOf(r), true);
-    return;
-  }
-  const data = r.structuredContent as { name?: string; parameters?: Param[] } | undefined;
+  const data = r.structuredContent as { name?: string; ok?: boolean; parameters?: Param[] } | undefined;
   if (data?.name) {
     design = data.name;
     nameEl.textContent = data.name;
+  }
+  if (r.isError || data?.ok === false) {
+    setBusy(false);
+    showFailure(textOf(r) || "The tool call failed.");
+    return;
   }
   if (data?.parameters) {
     params = data.parameters;
@@ -489,6 +542,7 @@ app.onhostcontextchanged = (ctx) => applyContext(ctx);
 
 setBusy(true, "Waiting for the model…");
 fields.disabled = false;
+renderParams();
 resize();
 frame("iso");
 await app.connect();

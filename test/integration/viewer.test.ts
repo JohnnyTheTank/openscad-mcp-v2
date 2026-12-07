@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { expandMesh } from "../../src/mesh/compact.js";
 import { VIEWER_URI } from "../../src/tools/viewer.js";
 import { type Connected, connect, fakeGui, type TestEnv, testEnv } from "../helpers.js";
@@ -108,6 +108,104 @@ describe("show_model in a client with MCP Apps", () => {
     expect(r.isError).toBe(true);
     expect(r.text).toContain("could not be rendered");
     expect(r.text).toContain("syntax error");
+  });
+});
+
+describe("the viewer after a save", () => {
+  beforeEach(() => open(true));
+
+  const SAVES = ["create_design", "update_design", "set_parameters", "restore_version"];
+
+  it("opens with every tool that creates or changes a model", async () => {
+    const { tools } = await mcp.client.listTools();
+    for (const name of SAVES) {
+      const tool = tools.find((t) => t.name === name)!;
+      expect(tool._meta, name).toMatchObject({
+        ui: { resourceUri: VIEWER_URI },
+        "ui/resourceUri": VIEWER_URI,
+      });
+      // Callable by the model and by the viewer (a slider is a set_parameters call).
+      expect((tool._meta?.ui as { visibility?: string[] } | undefined)?.visibility, name).toBeUndefined();
+      expect(tool.annotations?.readOnlyHint, name).toBe(false);
+    }
+  });
+
+  it("names the design and its version in results without images", async () => {
+    const created = await mcp.call("create_design", { name: "other", code: CODE, preview: false });
+    expect(created.data).toMatchObject({ name: "other", version: 1, ok: true });
+    const updated = await mcp.call("update_design", {
+      name: "part",
+      edits: [{ old_string: "width = 40;", new_string: "width = 50;" }],
+      preview: false,
+    });
+    expect(updated.data).toMatchObject({ name: "part", version: 2 });
+    const set = await mcp.call("set_parameters", { name: "part", params: { width: 70 }, preview: false });
+    expect(set.data).toMatchObject({ name: "part", version: 3 });
+    const restored = await mcp.call("restore_version", { name: "part", version: 1, preview: false });
+    expect(restored.data).toMatchObject({ name: "part", version: 4 });
+  });
+
+  it("keeps the image for the model; with it, no structuredContent as before", async () => {
+    const r = await mcp.call("update_design", {
+      name: "part",
+      edits: [{ old_string: "width = 40;", new_string: "width = 50;" }],
+    });
+    expect(r.isError).toBe(false);
+    expect(r.images).toHaveLength(1);
+    expect(r.data).toBeUndefined();
+  });
+
+  it("marks a save whose code does not render, so the viewer loads no mesh", async () => {
+    const r = await mcp.call("update_design", {
+      name: "part",
+      edits: [{ old_string: "body();", new_string: "body(); // FAKE:syntax" }],
+    });
+    expect(r.images).toHaveLength(0);
+    expect(r.data).toMatchObject({ name: "part", version: 2, ok: false });
+  });
+});
+
+describe("viewer_mesh", () => {
+  beforeEach(() => open(true));
+  afterEach(() => vi.restoreAllMocks());
+
+  const meshRuns = async () =>
+    (await env.calls()).filter((c) => c.args.join(" ").includes("--export-format binstl")).length;
+
+  it("logs every call and its outcome to stderr", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await mcp.call("viewer_mesh", { name: "part" });
+    await mcp.call("viewer_mesh", { name: "missing" });
+    const lines = log.mock.calls.map((c) => String(c[0])).filter((l) => l.includes("viewer_mesh"));
+    expect(lines[0]).toMatch(/^\[openscad-mcp-v2\] viewer_mesh part v1: ok \(12 triangles\), \d+ ms$/);
+    expect(lines[1]).toMatch(/^\[openscad-mcp-v2\] viewer_mesh missing v\?: err \(.+\), \d+ ms$/);
+  });
+
+  it("shares one render among viewers of the same version; `fresh` and a new version render again", async () => {
+    const [a, b] = await Promise.all([
+      mcp.call("viewer_mesh", { name: "part" }),
+      mcp.call("viewer_mesh", { name: "part" }),
+    ]);
+    expect(a.data).toEqual(b.data);
+    await mcp.call("viewer_mesh", { name: "part" });
+    expect(await meshRuns()).toBe(1);
+    await mcp.call("viewer_mesh", { name: "part", fresh: true });
+    expect(await meshRuns()).toBe(2);
+    await mcp.call("set_parameters", { name: "part", params: { width: 60 }, preview: false });
+    const r = await mcp.call("viewer_mesh", { name: "part" });
+    expect(r.data).toMatchObject({ version: 2 });
+    expect(await meshRuns()).toBe(3);
+  });
+
+  it("does not keep a failed render", async () => {
+    await mcp.call("update_design", {
+      name: "part",
+      edits: [{ old_string: "body();", new_string: "body(); // FAKE:syntax" }],
+      preview: false,
+    });
+    expect((await mcp.call("viewer_mesh", { name: "part" })).isError).toBe(true);
+    expect((await mcp.call("viewer_mesh", { name: "part" })).isError).toBe(true);
+    expect(await meshRuns()).toBe(2);
   });
 });
 

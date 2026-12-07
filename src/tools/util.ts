@@ -39,6 +39,16 @@ export const WRITE = {
 /** Writes files, and calling it again with the same input leaves the same state. */
 export const WRITE_IDEMPOTENT = { ...WRITE, idempotentHint: true } as const;
 
+/** The page of the interactive 3D viewer (MCP Apps), served by src/tools/viewer.ts. */
+export const VIEWER_URI = "ui://openscad-mcp-v2/viewer.html";
+
+/**
+ * `_meta` of a tool whose result the host shows in the 3D viewer: show_model and the tools that
+ * create or change a model. The link is fixed per tool, so error results get the viewer too; it
+ * shows their text. Hosts without MCP Apps ignore it.
+ */
+export const VIEWER_META = { ui: { resourceUri: VIEWER_URI } };
+
 export type Image = { data: string; mimeType: string; caption?: string };
 
 export function text(t: string, extra: Partial<CallToolResult> = {}): CallToolResult {

@@ -5,6 +5,9 @@
  *
  *   npx tsx scripts/viewer-preview.ts [port]   →   http://localhost:5178/?design=<name>&theme=dark
  *
+ * `&hang=1` drops the viewer's viewer_mesh requests, like a host that does not pass them on to the
+ * server: the viewer must give up after its timeout and say so.
+ *
  * The viewer is rebuilt on every page load. Parameter changes in the viewer are saved as versions
  * of the design, as in a real client.
  */
@@ -30,7 +33,11 @@ frame.addEventListener("load", async () => {
   const bridge = new AppBridge(null, { name: "preview", version: "1" },
     { serverTools: {}, updateModelContext: { text: {} }, openLinks: {} },
     { hostContext: { theme, displayMode: "inline", availableDisplayModes: ["inline", "fullscreen"], platform: "web" } });
-  bridge.oncalltool = async (params) => { log("tools/call " + params.name + " " + JSON.stringify(params.arguments)); return call(params.name, params.arguments); };
+  bridge.oncalltool = async (params) => {
+    log("tools/call " + params.name + " " + JSON.stringify(params.arguments));
+    if (q.get("hang") && params.name === "viewer_mesh") return new Promise(() => {});
+    return call(params.name, params.arguments);
+  };
   bridge.onupdatemodelcontext = async (p) => { log("model context: " + p.content?.map((c) => c.text).join(" ")); return {}; };
   bridge.onrequestdisplaymode = async ({ mode }) => { document.body.classList.toggle("full", mode === "fullscreen"); bridge.setHostContext({ theme, displayMode: mode }); return { mode }; };
   bridge.onsizechange = ({ height }) => { if (height && !document.body.classList.contains("full")) frame.style.height = height + "px"; };

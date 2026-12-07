@@ -1,4 +1,5 @@
 /** Version history: list_versions, restore_version, and set_parameters (a change that is not an edit). */
+import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import * as z from "zod/v4";
 import { UserError } from "../errors.js";
 import type { ParamValue } from "../openscad/args.js";
@@ -7,7 +8,7 @@ import { summarizeChanges } from "../workspace/changes.js";
 import { listVersions, readDesign, readVersion, saveDesign } from "../workspace/designs.js";
 import { rewriteParameters } from "../workspace/params.js";
 import { checkDesign, designName, externalNote, previewViewsArg } from "./designs.js";
-import { paramsArg, READ, result, safe, type ToolEnv, WRITE } from "./util.js";
+import { paramsArg, READ, result, safe, type ToolEnv, VIEWER_META, WRITE } from "./util.js";
 
 /** Checks a new value against what the parameter is. A number off its slider is fitted by rewriteParameters. */
 function checkValue(p: DesignParameter, value: ParamValue): void {
@@ -53,12 +54,13 @@ export function registerVersionTools(env: ToolEnv) {
     }),
   );
 
-  server.registerTool(
+  registerAppTool(
+    server,
     "restore_version",
     {
       title: "Restore a version",
       description:
-        "OpenSCAD: makes an earlier version the current code of a design again. The restored code is saved as a new version, so the versions in between stay available. Validates the result and returns an image like update_design.",
+        "OpenSCAD: makes an earlier version the current code of a design again. The restored code is saved as a new version, so the versions in between stay available. Validates the result and returns an image like update_design; in clients that render MCP Apps the result also opens the 3D viewer.",
       inputSchema: z.object({
         name: designName,
         version: z.number().int().positive().describe("The version to bring back (see list_versions)."),
@@ -66,6 +68,7 @@ export function registerVersionTools(env: ToolEnv) {
         views: previewViewsArg,
       }),
       annotations: WRITE,
+      _meta: VIEWER_META,
     },
     safe(async ({ name, version, preview, views }, ctx) => {
       const before = await readDesign(config, name);
@@ -92,12 +95,13 @@ export function registerVersionTools(env: ToolEnv) {
     }),
   );
 
-  server.registerTool(
+  registerAppTool(
+    server,
     "set_parameters",
     {
       title: "Set parameters",
       description:
-        "OpenSCAD: changes the default values of a design's parameters in the file (the plain assignments at the top that OpenSCAD's Customizer also offers) and saves the result as a new version. Only the values change, and the slider range in the comment after a number when it does not reach the new value (the range widened, or a finer step such as 0.1 when the value falls between two steps); all other code and comments stay as they are. Called without `params` it lists the parameters with type, current value, range and description.",
+        "OpenSCAD: changes the default values of a design's parameters in the file (the plain assignments at the top that OpenSCAD's Customizer also offers) and saves the result as a new version. Only the values change, and the slider range in the comment after a number when it does not reach the new value (the range widened, or a finer step such as 0.1 when the value falls between two steps); all other code and comments stay as they are. In clients that render MCP Apps the result also opens the 3D viewer. Called without `params` it lists the parameters with type, current value, range and description.",
       inputSchema: z.object({
         name: designName,
         params: paramsArg,
@@ -105,6 +109,7 @@ export function registerVersionTools(env: ToolEnv) {
         views: previewViewsArg,
       }),
       annotations: WRITE,
+      _meta: VIEWER_META,
     },
     safe(async ({ name, params, preview, views }, ctx) => {
       const design = await readDesign(config, name);
