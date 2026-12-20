@@ -188,6 +188,9 @@ async function benchmark() {
         if (agent.design) {
           await cp(designPaths(config, agent.design).dir, path.join(outDir, "designs", `${task.id}-${run}`), {
             recursive: true,
+            // Scratch files (`scratchName`: renders and atomic writes in progress) start with a dot and
+            // may vanish while the copy runs, when a render of the finished run is still settling.
+            filter: (src) => !path.basename(src).startsWith("."),
           });
         }
         // What the model chose to remember is worth reading when tuning the guidelines.
