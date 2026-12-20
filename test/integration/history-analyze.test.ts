@@ -148,6 +148,15 @@ describe("set_parameters", () => {
     expect((await mcp.call("get_design", { name: "part" })).data?.version).toBe(3);
   });
 
+  it("reports a syntax error instead of saying the parameter does not exist", async () => {
+    await writeFile(path.join(env.config.workspace, "part", "part.scad"), `${CODE}// FAKE:syntax\n`);
+    const r = await mcp.call("set_parameters", { name: "part", params: { width: 50 } });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain('OpenSCAD could not read the parameters of "part"');
+    expect(r.text).toContain("Parser error");
+    expect(r.text).not.toContain("is not a parameter");
+  });
+
   it("refuses unknown parameters, wrong types and unchanged values", async () => {
     const unknown = await mcp.call("set_parameters", { name: "part", params: { depth: 5 } });
     expect(unknown.isError).toBe(true);

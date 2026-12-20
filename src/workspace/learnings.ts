@@ -216,7 +216,7 @@ export function forgetLearning(
 }
 
 /** One line of at most `max` characters, whatever the file holds. */
-function shown(value: string, max: number): string {
+export function shown(value: string, max: number): string {
   const line = value.replace(/\s+/g, " ").trim();
   return line.length > max ? `${line.slice(0, max - 1)}…` : line;
 }

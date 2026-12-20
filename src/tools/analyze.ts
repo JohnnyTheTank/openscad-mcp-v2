@@ -6,6 +6,7 @@ import * as z from "zod/v4";
 import { UserError } from "../errors.js";
 import { compareOrientations, type OrientationResult } from "../mesh/orient.js";
 import { FIRST_LAYER_MM, findOverhangs, type OverhangReport, STEP_MM } from "../mesh/overhang.js";
+import { withoutSheets } from "../mesh/topology.js";
 import type { Params } from "../openscad/args.js";
 import {
   type BuildOutcome,
@@ -246,7 +247,7 @@ export function registerAnalyzeTools(env: ToolEnv) {
     {
       title: "Analyze a design",
       description:
-        "OpenSCAD: renders the final geometry of a design and reports its size and bounding box in mm, volume in mm³, facet count, the checks on the rendered mesh (closed solid; holes, faces turned inside out, edges shared by 4 or more faces where solids touch along an edge only; separate bodies), whether the part sits on z = 0 (not checked when `part` is an asm_ or ref_ value, drawn in its position of use), whether it fits the build volume of each configured printer (also turned 90° around Z), and its overhangs: regions of faces more than 45° from vertical that point down and are not on the bed, with area, position, narrowest width and body; ledges narrower than 0.2 mm or within 0.3 mm of the bed (stairs of a stepped chamfer) are counted apart. Writes no file. `params` analyzes a variant without changing the design; a variant without geometry (for example an intersection of two parts that do not touch) is reported as empty, not as an error; one whose bodies have no volume (parts that only touch, at any height or angle) as touching, with the contact area; bodies with volume as overlap, with their volume. `variants` analyzes up to 4 variants in one call (each a full render, `params` applies to all of them), with size, mesh checks, volume, bed contact, empty and touching per variant, without printer fit and overhangs. `orientations: true` adds the six orientations with each side of the model on the bed, turned in memory from the same render: overhang area and regions, area lying flat on the bed and size in each, least overhang first, with the rotate() that gives it.",
+        "OpenSCAD: renders the final geometry of a design and reports its size and bounding box in mm, volume in mm³, facet count, the checks on the rendered mesh (closed solid; holes, faces turned inside out, edges shared by 4 or more faces where solids touch along an edge only; separate bodies), whether the part sits on z = 0 (not checked when `part` is an asm_ or ref_ value, drawn in its position of use), whether it fits the build volume of each configured printer (also turned 90° around Z), and its overhangs: regions of faces more than 45° from vertical that point down and are not on the bed, with area, position, narrowest width and body; ledges narrower than 0.2 mm or within 0.3 mm of the bed (stairs of a stepped chamfer) are counted apart. Writes no export or image. `params` analyzes a variant without changing the design; a variant without geometry (for example an intersection of two parts that do not touch) is reported as empty, not as an error; one whose bodies have no volume (parts that only touch, at any height or angle) as touching, with the contact area; bodies with volume as overlap, with their volume. `variants` analyzes up to 4 variants in one call (each a full render, `params` applies to all of them), with size, mesh checks, volume, bed contact, empty and touching per variant, without printer fit and overhangs. `orientations: true` adds the six orientations with each side of the model on the bed, turned in memory from the same render: overhang area and regions, area lying flat on the bed and size in each, least overhang first, with the rotate() that gives it.",
       inputSchema: z.object({
         name: designName,
         printer: printerArg,
@@ -357,7 +358,9 @@ export function registerAnalyzeTools(env: ToolEnv) {
           if (solids < 2) for (const r of report.regions) delete r.body;
           overhangLines = formatOverhangs(report, printOrientation(design.code));
           overhangs = overhangData(report);
-          if (orientations) turned = formatOrientations(compareOrientations(built.mesh));
+          // Contact sheets are no material: in some orientations they would count as overhangs.
+          if (orientations)
+            turned = formatOrientations(compareOrientations(withoutSheets(built.mesh, check)));
         }
         if (orientations && !turned) {
           overhangLines.push(

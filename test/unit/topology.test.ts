@@ -228,4 +228,12 @@ describe("parseThreeMf", () => {
     );
     expect(() => parseThreeMf(zip("other.xml", "<x/>"))).toThrow(/no 3D model/);
   });
+
+  it("refuses an entry that runs past the end of the file instead of reading part of it", () => {
+    const buf = zip("3D/3dmodel.model", model('<triangle v1="0" v2="1" v3="2" />'));
+    // The central directory's compressed size (offset 20) claims more bytes than the file holds.
+    const central = buf.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+    buf.writeUInt32LE(buf.readUInt32LE(central + 20) + 1000, central + 20);
+    expect(() => parseThreeMf(buf)).toThrow(/ends inside entry/);
+  });
 });

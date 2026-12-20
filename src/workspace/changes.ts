@@ -114,7 +114,9 @@ export function describeChanges(before: string, after: string): CodeChanges {
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 function formatAssignments(c: CodeChanges, max: number): string[] {
-  const out = c.assignments.slice(0, max).map((p) => {
+  const out = c.assignments.slice(0, max).map((stored) => {
+    // A version's .json can be changed by hand: the name is capped like the values.
+    const p = { ...stored, name: shorten(stored.name, MAX_VALUE) };
     const from = p.from === undefined ? undefined : shorten(p.from, MAX_VALUE);
     const to = p.to === undefined ? undefined : shorten(p.to, MAX_VALUE);
     return from === undefined

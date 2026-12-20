@@ -445,7 +445,12 @@ export function saveDesign(config: Pick<Config, "workspace">, input: SaveInput):
           : "The new code is identical to the current code. Nothing was saved.",
       );
     }
-    await writeAtomic(design.paths.scad, code);
+    await writeAtomic(design.paths.scad, code).catch((e: NodeJS.ErrnoException) => {
+      if (e.code !== "EACCES" && e.code !== "EPERM" && e.code !== "EROFS") throw e;
+      throw new UserError(
+        `${design.paths.scad} cannot be written (${e.code}). The file is replaced through a temporary file next to it, so its folder must be writable too. Ask the user to fix the permissions, or create_design a copy in the workspace.`,
+      );
+    });
     const saved = await writeVersion(design.paths, design.meta.version + 1, code, {
       source: input.source,
       note: typeof input.note === "function" ? input.note() : input.note,

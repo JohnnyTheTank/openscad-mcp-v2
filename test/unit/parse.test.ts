@@ -35,6 +35,15 @@ describe("parseConsole", () => {
     expect(r.other).toEqual([]);
   });
 
+  it("caps the length of echo, trace and diagnostic lines", () => {
+    const long = "x".repeat(5000);
+    const r = parseConsole(`ECHO: ${long}\nERROR: ${long}\nTRACE: ${long}\n${long}`);
+    expect(r.echo[0]).toHaveLength(500);
+    expect(r.errors[0]!.message.length).toBeLessThanOrEqual(1000);
+    expect(r.errors[0]!.trace?.[0]).toHaveLength(500);
+    expect(r.other[0]).toHaveLength(500);
+  });
+
   it("reads a parser error with file and line", async () => {
     const r = parseConsole(await fixture("console/validate-syntax-error.txt"));
     expect(r.errors).toHaveLength(1);
