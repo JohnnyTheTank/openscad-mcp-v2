@@ -35,7 +35,7 @@
         },
         {
           "name": "OPENSCAD_MCP_PREVIEW",
-          "description": "auto (default): create_design and update_design attach an image; never: only render_views renders",
+          "description": "auto (default): create_design, update_design, set_parameters, restore_version and link_file attach an image; never: only render_views renders, or a call with preview: true",
           "isRequired": false
         },
         {
@@ -55,7 +55,7 @@
         },
         {
           "name": "OPENSCAD_MCP_RENDER_TIMEOUT_MS",
-          "description": "Limit for render_views, analyze_design, measure_design and export_design in ms (default 300000)",
+          "description": "Limit per OpenSCAD run of a full render in ms (default 300000): render_views (also sections), analyze_design, measure_design, check_assembly, check_parameters, export_design and the 3D viewer",
           "isRequired": false
         },
         {

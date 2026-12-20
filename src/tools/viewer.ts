@@ -22,7 +22,12 @@ import {
   registerAppResource,
   registerAppTool,
 } from "@modelcontextprotocol/ext-apps/server";
-import type { CallToolResult, ClientCapabilities } from "@modelcontextprotocol/server";
+import {
+  type CallToolResult,
+  CLIENT_CAPABILITIES_META_KEY,
+  type ClientCapabilities,
+  type ServerContext,
+} from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { UserError } from "../errors.js";
 import { compactMesh } from "../mesh/compact.js";
@@ -65,7 +70,14 @@ let cachedHtml: Promise<string> | undefined;
  * from the sources (tsx, vitest) it is built on first use with esbuild, a devDependency.
  */
 export function viewerHtml(): Promise<string> {
-  cachedHtml ??= readFile(new URL("./viewer.html", import.meta.url), "utf8").catch(async () => {
+  cachedHtml ??= readFile(new URL("./viewer.html", import.meta.url), "utf8").catch(async (e: unknown) => {
+    // Only a server run from its sources has scripts/ two folders up; a built one (dist/, the
+    // .mcpb) would resolve that path somewhere outside the package.
+    if (!import.meta.url.endsWith(".ts")) {
+      throw new Error(
+        `The 3D viewer page is missing next to the server (viewer.html): ${(e as Error).message}. Reinstall the package or run npm run build.`,
+      );
+    }
     const script = new URL("../../scripts/build-viewer.ts", import.meta.url);
     try {
       const mod = (await import(script.href)) as { buildViewerHtml: () => Promise<string> };
@@ -87,9 +99,29 @@ function firstLine(r: CallToolResult): string {
   return block && "text" in block ? (block.text.split("\n")[0] ?? "") : "";
 }
 
+/**
+ * The capabilities the client declared: per request in the `_meta` envelope (protocol revision
+ * 2026-07-28), else those of `initialize` on a 2025-era connection. The SDK types the envelope
+ * loosely, hence the cast.
+ */
+export function requestCapabilities(ctx: ServerContext | undefined): ClientCapabilities | undefined {
+  const envelope = ctx?.mcpReq.envelope as Record<string, unknown> | undefined;
+  return envelope?.[CLIENT_CAPABILITIES_META_KEY] as ClientCapabilities | undefined;
+}
+
 export function registerViewerTools(env: ToolEnv) {
   const { server, config } = env;
-  const clientHasApps = () => supportsApps(server.server.getClientCapabilities());
+  const clientHasApps = (ctx?: ServerContext) =>
+    supportsApps(requestCapabilities(ctx) ?? server.server.getClientCapabilities());
+  // Logged once to stderr (the host's MCP server log): whether the client announced MCP Apps.
+  let logged = false;
+  const logApps = (apps: boolean) => {
+    if (logged) return;
+    logged = true;
+    console.error(
+      `[openscad-mcp-v2] client shows MCP Apps: ${apps ? "yes, show_model and every save open the 3D viewer" : "no, show_model returns an image (the host may still render the viewer)"}`,
+    );
+  };
   const meshCache = new Map<string, Promise<CallToolResult>>();
 
   registerAppTool(
@@ -111,7 +143,9 @@ export function registerViewerTools(env: ToolEnv) {
       const listing = parameters.length
         ? ["Parameters in the viewer:", ...parameters.map(formatParameter)]
         : ["The design has no parameters, so the viewer shows the model only."];
-      if (clientHasApps()) {
+      const apps = clientHasApps(ctx);
+      logApps(apps);
+      if (apps) {
         return result(
           [
             `${head} is shown in the interactive 3D viewer. The user can turn it and change its parameters there; every change is saved as a new version (origin set-parameters), so list_versions or get_design shows what the user picked.`,
@@ -239,13 +273,12 @@ export function registerViewerTools(env: ToolEnv) {
       return res;
     },
   );
+  // A 2025-era connection says it at `initialize`, before any tool call; a 2026-07-28 one has no
+  // initialize, and the first show_model call logs it from its request.
   const previous = server.server.oninitialized;
   server.server.oninitialized = () => {
     previous?.();
-    const apps = clientHasApps();
-    console.error(
-      `[openscad-mcp-v2] client shows MCP Apps: ${apps ? "yes, show_model and every save open the 3D viewer" : "no, show_model returns an image (the host may still render the viewer)"}`,
-    );
+    logApps(clientHasApps());
   };
 
   registerAppResource(

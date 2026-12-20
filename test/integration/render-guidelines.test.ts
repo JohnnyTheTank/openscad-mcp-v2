@@ -309,6 +309,18 @@ describe("open_in_openscad", () => {
     expect((await mcp.call("check_setup")).text).toContain("OpenSCAD window: automatic reload is on");
   });
 
+  it("returns an error with a fix hint when OpenSCAD cannot be started", async () => {
+    await mcp.call("create_design", { name: "part", code: "cube(1);", preview: false });
+    mcp.gui.system.spawnDetached = async () => undefined;
+    const r = await mcp.call("open_in_openscad", { name: "part" });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain('Could not open "part" in OpenSCAD: Could not start');
+    expect(r.text).toContain("check_setup");
+    expect(r.text).toContain(path.join(env.config.workspace, "part", "part.scad"));
+    const { tools } = await mcp.client.listTools();
+    expect(tools.find((t) => t.name === "open_in_openscad")?.annotations?.idempotentHint).toBe(false);
+  });
+
   it("fails for a design that does not exist", async () => {
     const r = await mcp.call("open_in_openscad", { name: "nope" });
     expect(r.isError).toBe(true);

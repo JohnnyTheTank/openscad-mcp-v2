@@ -22,7 +22,14 @@ export interface ToolEnv {
   guiSystem?: GuiSystem;
 }
 
-/** Annotation presets. Every tool works on local files only, so `openWorldHint` is false. */
+/**
+ * Annotation presets. Every tool works on local files only, so `openWorldHint` is false.
+ *
+ * READ tools change nothing the user made, but they keep the workspace's bookkeeping: reading a
+ * design (`readDesign`) appends an `external-edit` version when the .scad file differs from the
+ * latest version, and `render_views` rewrites its PNGs in the design's `renders/` folder. Both stay
+ * inside the workspace and lose nothing.
+ */
 export const READ = {
   readOnlyHint: true,
   destructiveHint: false,
@@ -97,12 +104,21 @@ export function duration(ms: number): string {
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`;
 }
 
-const scalar = z.union([z.number(), z.boolean(), z.string()]);
-const paramValue = z.union([scalar, z.array(z.union([scalar, z.array(scalar)]))]);
+const scalar = z.union([z.number(), z.boolean(), z.string().max(2000)]);
+const paramValue = z.union([scalar, z.array(z.union([scalar, z.array(scalar).max(500)])).max(500)]);
 
-/** Typed parameter overrides: they reach OpenSCAD as literals, never as expressions. */
+/**
+ * Typed parameter overrides: they reach OpenSCAD as literals, never as expressions. String and
+ * list lengths mirror `toScadLiteral` in src/openscad/args.ts, so an oversized value is refused by
+ * the schema before any work starts; the number of overrides is capped here, since each becomes
+ * a `-D` argument of every OpenSCAD run of the call.
+ */
+export const MAX_PARAMS = 200;
 export const paramsArg = z
   .record(z.string(), paramValue)
+  .refine((r) => Object.keys(r).length <= MAX_PARAMS, {
+    message: `At most ${MAX_PARAMS} parameter overrides per call.`,
+  })
   .optional()
   .describe(
     'Parameter overrides as name → value, e.g. {"pole_diameter": 32, "label": "A"}. Values are numbers, booleans, strings or lists of those.',

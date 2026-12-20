@@ -432,6 +432,40 @@ describe("export_design", () => {
     expect((await mcp.call("get_design", { name: "part" })).data).toMatchObject({ version: 1, code: CODE });
   });
 
+  it.each(["3mf", "stl"] as const)(
+    "never replaces an existing %s export with a different model",
+    async (format) => {
+      await mcp.call("update_design", {
+        name: "part",
+        code: `${CODE}// FAKE:widthfrom=width\n`,
+        preview: false,
+      });
+      const exports = path.join(env.config.workspace, "part", "exports");
+      const wide = { name: "part", format, file_name: "wide", params: { width: 60 } };
+      const first = await mcp.call("export_design", wide);
+      expect(first.isError).toBe(false);
+      const file = String(first.data?.path);
+      expect(file).toMatch(new RegExp(`part-v0002-wide\\.${format}$`));
+      const before = await readFile(file);
+
+      // The same model again: the file stays (3MF bytes would differ by their creation time).
+      const again = await mcp.call("export_design", wide);
+      expect(again.isError).toBe(false);
+      expect(again.data).toMatchObject({ exported: true, path: file, size_mm: [60, 20, 30] });
+
+      // Another model under the same name: refused, and the earlier export is untouched.
+      const other = await mcp.call("export_design", { ...wide, params: { width: 80 } });
+      expect(other.isError).toBe(true);
+      expect(other.text).toContain(`${file} already exists with a different model`);
+      expect(other.text).toContain("`file_name`");
+      expect((await readFile(file)).equals(before)).toBe(true);
+      expect(await readdir(exports)).toEqual([path.basename(file)]);
+
+      const renamed = await mcp.call("export_design", { ...wide, params: { width: 80 }, file_name: "wider" });
+      expect(renamed.data).toMatchObject({ exported: true, size_mm: [80, 20, 30] });
+    },
+  );
+
   it("includes changes typed in OpenSCAD's editor", async () => {
     await writeFile(path.join(env.config.workspace, "part", "part.scad"), `${CODE}// by hand\n`);
     const r = await mcp.call("export_design", { name: "part" });

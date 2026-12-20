@@ -17,11 +17,17 @@ export interface Config {
   printers: PrinterProfile[];
   /** Timeout of validation and preview renders in ms. */
   previewTimeoutMs: number;
-  /** Timeout of full renders and exports in ms. */
+  /**
+   * Timeout of one full render in ms: render_views (also sections), analyze_design,
+   * measure_design, check_assembly, check_parameters, export_design, show_model and viewer_mesh.
+   */
   renderTimeoutMs: number;
   /** Width and height of rendered PNGs. */
   imageSize: [number, number];
-  /** "auto": create_design/update_design attach a preview image; "never": only render_views renders. */
+  /**
+   * "auto": create_design, update_design, set_parameters, restore_version and link_file attach an
+   * image; "never": only render_views renders, or a call with `preview: true`.
+   */
   preview: PreviewPolicy;
   colorScheme: string;
   /** May open_in_openscad switch on "Automatic Reload and Preview" in OpenSCAD's settings? */
