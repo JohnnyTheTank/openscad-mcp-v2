@@ -76,6 +76,37 @@ export function fakeGui(
   return { system, spawned, files, alive };
 }
 
+/**
+ * The rules every tool result keeps (`result()` and `safe()` in src/tools/util.ts), checked on each
+ * call a test makes: results with images carry no `structuredContent` (some clients drop the content
+ * blocks when it is present), `structuredContent.message` mirrors the text, and no handler failed in
+ * a way `safe()` could only report as "Unexpected error".
+ */
+function assertResultContract(
+  tool: string,
+  r: { text: string; images: Block[]; data: Record<string, unknown> | undefined },
+) {
+  const where = `${tool}: `;
+  if (r.images.length && r.data !== undefined) {
+    throw new Error(`${where}a result with images carries structuredContent.`);
+  }
+  if (r.data !== undefined && r.data.message !== r.text) {
+    throw new Error(
+      `${where}structuredContent.message differs from the text.\nmessage: ${JSON.stringify(r.data.message)}\ntext:    ${JSON.stringify(r.text)}`,
+    );
+  }
+  if (r.text.includes("Unexpected error") && !KNOWN_UNEXPECTED.some((re) => re.test(r.text))) {
+    throw new Error(`${where}${r.text}`);
+  }
+}
+
+/**
+ * Known failures that still reach the model as "Unexpected error" and need a fix in src/; remove an
+ * entry with its fix. `printer` of analyze_design: selectPrinters (src/printers.ts) throws a plain
+ * Error for an unknown name instead of a UserError.
+ */
+const KNOWN_UNEXPECTED: RegExp[] = [/Unexpected error: Unknown printer "/];
+
 /** `apps`: the client announces MCP Apps (the io.modelcontextprotocol/ui extension), as Claude does. */
 export async function connect(config: Config, gui = fakeGui(), opts: { apps?: boolean } = {}) {
   // The fake OpenSCAD answers --info from environment variables that tests change.
@@ -100,15 +131,14 @@ export async function connect(config: Config, gui = fakeGui(), opts: { apps?: bo
     async call(name: string, args: Record<string, unknown> = {}) {
       const res = await client.callTool({ name, arguments: args });
       const content = (res.content ?? []) as Block[];
-      return {
-        isError: res.isError === true,
-        text: content
-          .filter((c) => c.type === "text")
-          .map((c) => c.text)
-          .join("\n"),
-        images: content.filter((c) => c.type === "image"),
-        data: res.structuredContent as Record<string, unknown> | undefined,
-      };
+      const text = content
+        .filter((c) => c.type === "text")
+        .map((c) => c.text)
+        .join("\n");
+      const images = content.filter((c) => c.type === "image");
+      const data = res.structuredContent as Record<string, unknown> | undefined;
+      assertResultContract(name, { text, images, data });
+      return { isError: res.isError === true, text, images, data };
     },
     async close() {
       await client.close();

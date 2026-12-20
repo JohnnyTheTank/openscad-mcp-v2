@@ -36,10 +36,11 @@ jobs:
       version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
       - name: Versions match the release
         id: version
         env:
@@ -66,6 +67,21 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - run: npm test
+      # The package is packed once, from the commit that passed the checks above; the npm job
+      # publishes exactly this file, without a checkout or an install of its own.
+      - name: Pack the npm package
+        run: |
+          mkdir -p "$RUNNER_TEMP/package"
+          npm pack --pack-destination "$RUNNER_TEMP/package"
+          file="$RUNNER_TEMP/package/$PACKAGE-${{ steps.version.outputs.version }}.tgz"
+          tar -tzf "$file" | grep -qx 'package/dist/index.js'
+          tar -tzf "$file" | grep -qx 'package/dist/viewer.html'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-package
+          path: ${{ runner.temp }}/package/*.tgz
+          if-no-files-found: error
+          retention-days: 7
 
   mcpb:
     needs: verify
@@ -75,19 +91,21 @@ jobs:
     env:
       VERSION: ${{ needs.verify.outputs.version }}
       TAG: ${{ github.event.release.tag_name }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
       - run: npm ci
       - name: Build the MCPB bundle
         run: |
           npm run bundle
           test -f "build/$PACKAGE-$VERSION.mcpb"
       - name: Attach it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           file="build/$PACKAGE-$VERSION.mcpb"
           if [ "$DRY_RUN" = "true" ] || [ -z "$TAG" ]; then
@@ -99,6 +117,8 @@ jobs:
 
   npm:
     needs: verify
+    # Publishing happens for a release, or for a manual run on main; never from another branch.
+    if: github.event_name == 'release' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -107,32 +127,36 @@ jobs:
     env:
       VERSION: ${{ needs.verify.outputs.version }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
           registry-url: https://registry.npmjs.org
       - name: npm supports Trusted Publishing
         run: |
           npm --version
           node -e 'const [a,b,c]=process.argv[1].split(".").map(Number); process.exit(a>11||(a===11&&(b>5||(b===5&&c>=1)))?0:1)' "$(npm --version)" \
             || { echo "::error::npm >= 11.5.1 is needed for Trusted Publishing."; exit 1; }
-      - run: npm ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-package
+          path: ${{ runner.temp }}/package
+      # No checkout and no npm ci here: this job holds the OIDC token, so it runs no code from the
+      # repository or its dependencies (--ignore-scripts), only publishes the file the verify job packed.
       - name: Publish to npm
         run: |
+          file="$RUNNER_TEMP/package/$PACKAGE-$VERSION.tgz"
+          tar -tzf "$file"
           if [ "$DRY_RUN" = "true" ]; then
-            npm run build
-            npm pack --dry-run
             echo "Dry run: not published."
           elif npm view "$PACKAGE@$VERSION" version >/dev/null 2>&1; then
             echo "$PACKAGE@$VERSION is already on npm; skipping."
           else
-            npm publish
+            npm publish "$file" --ignore-scripts
           fi
 
   registry:
     needs: [verify, npm]
+    if: github.event_name == 'release' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -141,6 +165,8 @@ jobs:
       VERSION: ${{ needs.verify.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install mcp-publisher (checksum-verified)
         run: |
           file=mcp-publisher_linux_amd64.tar.gz

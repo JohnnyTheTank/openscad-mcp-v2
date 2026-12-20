@@ -5,6 +5,8 @@ import os from "node:os";
 import path from "node:path";
 
 async function isExecutable(file: string): Promise<boolean> {
+  // Windows runs only programs without a shell; a .cmd, .bat or script file fails at spawn.
+  if (process.platform === "win32" && !/\.(com|exe)$/i.test(file)) return false;
   try {
     const s = await stat(file);
     if (!s.isFile()) return false;
@@ -15,10 +17,13 @@ async function isExecutable(file: string): Promise<boolean> {
   }
 }
 
-/** Looks a command name up on PATH (no shell involved). */
+/**
+ * Looks a command name up on PATH (no shell involved). On Windows only programs count: spawn without
+ * a shell refuses .cmd and .bat files, so a wrapper script found first would hide the real OpenSCAD.
+ */
 async function onPath(command: string, env: NodeJS.ProcessEnv): Promise<string | undefined> {
   const dirs = (env.PATH ?? env.Path ?? "").split(path.delimiter).filter(Boolean);
-  const exts = process.platform === "win32" ? ["", ".com", ".exe", ".cmd", ".bat"] : [""];
+  const exts = process.platform === "win32" ? windowsExtensions(command) : [""];
   for (const dir of dirs) {
     for (const ext of exts) {
       const candidate = path.join(dir, command + ext);
@@ -26,6 +31,11 @@ async function onPath(command: string, env: NodeJS.ProcessEnv): Promise<string |
     }
   }
   return undefined;
+}
+
+/** A command given with .com or .exe is taken as is; without, openscad.com comes before openscad.exe. */
+export function windowsExtensions(command: string): string[] {
+  return /\.(com|exe)$/i.test(command) ? [""] : [".com", ".exe"];
 }
 
 async function macCandidates(): Promise<string[]> {
@@ -86,7 +96,11 @@ export async function locateOpenScad(
       const inBundle = path.join(abs, "Contents", "MacOS", "OpenSCAD");
       if (/\.app\/?$/.test(abs) && (await isExecutable(inBundle))) return describe(inBundle, "OPENSCAD_PATH");
       if (await isExecutable(abs)) return describe(abs, "OPENSCAD_PATH");
-      throw new Error(`OPENSCAD_PATH points to "${explicit}", which is not an executable file.`);
+      throw new Error(
+        process.platform === "win32"
+          ? `OPENSCAD_PATH points to "${explicit}", which is not an .exe or .com file (openscad.com in OpenSCAD's folder works best).`
+          : `OPENSCAD_PATH points to "${explicit}", which is not an executable file.`,
+      );
     }
     const found = await onPath(explicit, env);
     if (found) return describe(found, "OPENSCAD_PATH");
