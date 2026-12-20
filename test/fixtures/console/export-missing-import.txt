@@ -1,0 +1,10 @@
+WARNING: Can't open import file '/home/user/openscad-designs/part/missing.stl', import() at line 2
+WARNING: The file '/home/user/openscad-designs/part/missing.png' couldn't be opened.
+Geometries in cache: 5
+Geometry cache size in bytes: 2264
+CGAL Polyhedrons in cache: 0
+CGAL cache size in bytes: 0
+Total rendering time: 0:00:00.002
+Top level object is a 3D object (PolySet):
+   Convex:       yes
+   Facets:         6

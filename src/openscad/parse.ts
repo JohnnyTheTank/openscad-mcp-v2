@@ -40,7 +40,7 @@ const NOISE: RegExp[] = [
   /^Could not initialize localization/,
   /^Rendering Polygon Mesh/,
   /^Top level object is a/,
-  /^(Status|Genus|Vertices|Facets|Simple|Halfedges|Edges|Halffacets|Volumes|Valid):/,
+  /^(Status|Genus|Vertices|Facets|Simple|Halfedges|Edges|Halffacets|Volumes|Valid|Convex):/,
   /^Parsing design/,
   /^Using .* for (preview|rendering)/,
   /^Fontconfig /,
@@ -56,6 +56,9 @@ const PROMOTED: RegExp[] = [
   /^Ignoring unknown (variable|module|function) /,
   /^Can't find include file /,
   /^Can't open (library|include) /,
+  // import() and surface() of a file that is not there (checked with 2026.10): exit 0, part missing.
+  /^Can't open import file /,
+  /^The file '.*' couldn't be opened/,
 ];
 
 const LOCATION_RES: RegExp[] = [

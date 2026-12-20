@@ -173,13 +173,35 @@ async function notFound(config: Pick<Config, "workspace">, paths: DesignPaths): 
   );
 }
 
+/**
+ * Writes a version as the next free number, at least `atLeast`. Version files are created
+ * exclusively (`wx`): nothing overwrites a version, also not a second server process on the same
+ * workspace or a design created again under a name whose versions/ folder is still there.
+ */
 async function writeVersion(
   paths: DesignPaths,
-  version: number,
+  atLeast: number,
   code: string,
   extra: Pick<VersionMeta, "source" | "note" | "restored_from" | "changes">,
 ): Promise<VersionMeta> {
   await mkdir(paths.versions, { recursive: true });
+  let version = atLeast;
+  for (const f of await readdir(paths.versions).catch(() => [] as string[])) {
+    const m = /^(\d{4,})\.(?:scad|json)$/.exec(f);
+    if (m) version = Math.max(version, Number(m[1]) + 1);
+  }
+  for (;;) {
+    try {
+      await writeFile(path.join(paths.versions, `${versionLabel(version)}.scad`), code, {
+        encoding: "utf8",
+        flag: "wx",
+      });
+      break;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      version++;
+    }
+  }
   const meta: VersionMeta = {
     version,
     created_at: now(),
@@ -191,9 +213,11 @@ async function writeVersion(
     bytes: Buffer.byteLength(code, "utf8"),
     lines: lineCount(code),
   };
-  const base = path.join(paths.versions, versionLabel(version));
-  await writeFile(`${base}.scad`, code, "utf8");
-  await writeFile(`${base}.json`, `${JSON.stringify(meta, null, 2)}\n`, "utf8");
+  await writeFile(
+    path.join(paths.versions, `${versionLabel(version)}.json`),
+    `${JSON.stringify(meta, null, 2)}\n`,
+    { encoding: "utf8", flag: "wx" },
+  );
   return meta;
 }
 
@@ -357,7 +381,7 @@ export function createDesign(
       ...(input.description ? { description: input.description } : {}),
       created_at: saved.created_at,
       updated_at: saved.created_at,
-      version: 1,
+      version: saved.version,
     };
     await writeMeta(paths, meta);
     return { paths, meta, code: input.code, saved };
@@ -401,7 +425,8 @@ export interface SaveInput {
   /** New full code, or a function of the current code (edits, parameter changes, a restore). */
   code: string | ((current: string, design: Design) => string | Promise<string>);
   source: Exclude<VersionSource, "create" | "external-edit">;
-  note?: string;
+  /** A note, or a function called after `code` (so it can describe what the code function did). */
+  note?: string | (() => string | undefined);
   restored_from?: number;
   description?: string;
 }
@@ -423,7 +448,7 @@ export function saveDesign(config: Pick<Config, "workspace">, input: SaveInput):
     await writeAtomic(design.paths.scad, code);
     const saved = await writeVersion(design.paths, design.meta.version + 1, code, {
       source: input.source,
-      note: input.note,
+      note: typeof input.note === "function" ? input.note() : input.note,
       restored_from: input.restored_from,
     });
     const meta: DesignMeta = {
@@ -589,7 +614,7 @@ export async function linkDesign(
       ...(input.description ? { description: input.description } : {}),
       created_at: saved.created_at,
       updated_at: saved.created_at,
-      version: 1,
+      version: saved.version,
       file,
     };
     await writeMeta(paths, meta);

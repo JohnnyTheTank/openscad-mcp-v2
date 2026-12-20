@@ -7,6 +7,7 @@
  * with its own vertex copies. So vertices are first welded by position, then every edge is paired:
  * a closed surface uses each edge exactly twice, in opposite directions.
  */
+import { pointState } from "./probe.js";
 import type { Mesh } from "./stl.js";
 
 export type Vec3 = [number, number, number];
@@ -17,9 +18,14 @@ const GRID = 1e-4;
 export const SHEET_MM = 1e-3;
 /** At most this many places are listed for non-manifold edges. */
 const MAX_PLACES = 3;
+/** Point-in-solid tests for hollow spaces that lie in more than one body's box; past this, the smallest box wins. */
+const MAX_VOID_TESTS = 200;
 
 export interface Body {
-  /** Signed volume in mm³; negative when the faces point inwards. */
+  /**
+   * Signed volume in mm³; negative when the faces point inwards. Closed hollow spaces inside a body
+   * are part of it (their inner surface counts here with its negative volume), not bodies of their own.
+   */
   volume: number;
   /** Surface area in mm². */
   area: number;
@@ -133,12 +139,15 @@ export function inspectMesh(mesh: Mesh): MeshCheck {
     const c = ids[k * 3 + 2]!;
     uf.join(a, b);
     uf.join(b, c);
+    // A triangle whose corners were welded together has no edges: its two remaining edges are the
+    // same edge both ways and would turn a normal edge into one "shared by 4 faces".
+    const collapsed = a === b || b === c || c === a;
     for (const [u, v] of [
       [a, b],
       [b, c],
       [c, a],
     ] as const) {
-      if (u === v) continue;
+      if (collapsed) break;
       const key = u < v ? u * SHIFT + v : v * SHIFT + u;
       const map = u < v ? forward : backward;
       map.set(key, (map.get(key) ?? 0) + 1);
@@ -227,15 +236,15 @@ export function inspectMesh(mesh: Mesh): MeshCheck {
     body.triangles++;
     for (let i = 0; i < 3; i++) grow(body, p, ids[k * 3 + i]!);
   }
-  const sorted = [...bodies.entries()]
-    .map(
-      ([r, b]) => [r, { ...b, sheet: b.area === 0 || (2 * Math.abs(b.volume)) / b.area < SHEET_MM }] as const,
-    )
-    .sort((x, y) => Math.abs(y[1].volume) - Math.abs(x[1].volume));
+  const isSheet = (b: Body) => b.area === 0 || (2 * Math.abs(b.volume)) / b.area < SHEET_MM;
+  for (const b of bodies.values()) b.sheet = isSheet(b);
+  const host = mergeVoids(mesh, bodies, rootOf);
+  for (const r of new Set(host.values())) bodies.get(r)!.sheet = isSheet(bodies.get(r)!);
+  const sorted = [...bodies.entries()].sort((x, y) => Math.abs(y[1].volume) - Math.abs(x[1].volume));
   const indexOf = new Map(sorted.map(([r], i) => [r, i]));
   const list = sorted.map(([, b]) => b);
   const bodyOf = new Int32Array(mesh.count);
-  for (let k = 0; k < mesh.count; k++) bodyOf[k] = indexOf.get(rootOf[k]!)!;
+  for (let k = 0; k < mesh.count; k++) bodyOf[k] = indexOf.get(host.get(rootOf[k]!) ?? rootOf[k]!)!;
 
   return {
     closed: openEdges === 0 && flippedEdges === 0,
@@ -251,6 +260,66 @@ export function inspectMesh(mesh: Mesh): MeshCheck {
     vertices: count,
     triangles: mesh.count,
   };
+}
+
+const encloses = (outer: Body, inner: Body) =>
+  [0, 1, 2].every((a) => outer.min[a]! <= inner.min[a]! + GRID && inner.max[a]! <= outer.max[a]! + GRID);
+const boxVolume = (b: Body) => (b.max[0] - b.min[0]) * (b.max[1] - b.min[1]) * (b.max[2] - b.min[2]);
+
+/**
+ * Closed hollow spaces (a cube with a sealed cavity): their inner surface is a connected piece of
+ * its own with negative volume. Each is merged into the body around it, so it neither counts as a
+ * body nor adds to an overlap volume. Returns the host body's root for every merged space.
+ */
+function mergeVoids(mesh: Mesh, bodies: Map<number, Body>, rootOf: Int32Array): Map<number, number> {
+  const host = new Map<number, number>();
+  const voids = [...bodies].filter(([, b]) => !b.sheet && b.volume < 0);
+  const solids = [...bodies]
+    .filter(([, b]) => !b.sheet && b.volume > 0)
+    .sort((x, y) => boxVolume(x[1]) - boxVolume(y[1]));
+  if (voids.length === 0 || solids.length === 0) return host;
+  const shells = new Map<number, Mesh>();
+  const shell = (root: number): Mesh => {
+    let m = shells.get(root);
+    if (!m) {
+      const keep: number[] = [];
+      for (let k = 0; k < mesh.count; k++) if (rootOf[k] === root) keep.push(k);
+      const triangles = new Float32Array(keep.length * 9);
+      keep.forEach((k, i) => {
+        triangles.set(mesh.triangles.subarray(k * 9, k * 9 + 9), i * 9);
+      });
+      m = { triangles, count: keep.length };
+      shells.set(root, m);
+    }
+    return m;
+  };
+  const corner = (root: number): [number, number, number] => {
+    for (let k = 0; k < mesh.count; k++) {
+      if (rootOf[k] === root) {
+        const t = mesh.triangles;
+        return [t[k * 9]!, t[k * 9 + 1]!, t[k * 9 + 2]!];
+      }
+    }
+    return [0, 0, 0];
+  };
+  let tests = 0;
+  for (const [vr, v] of voids) {
+    const around = solids.filter(([, s]) => encloses(s, v));
+    let found = around[0];
+    if (around.length > 1 && tests < MAX_VOID_TESTS) {
+      tests++;
+      const at = corner(vr);
+      found = around.find(([r]) => pointState(shell(r), at) !== "empty") ?? found;
+    }
+    if (!found) continue;
+    const [hr, h] = found;
+    h.volume += v.volume;
+    h.area += v.area;
+    h.triangles += v.triangles;
+    bodies.delete(vr);
+    host.set(vr, hr);
+  }
+  return host;
 }
 
 /** The bodies that have a volume (not sheets). */

@@ -139,29 +139,35 @@ export function registerVersionTools(env: ToolEnv) {
         }
         checkValue(p, value);
       }
-      const rewritten = rewriteParameters(design.code, params);
+      let rewritten = rewriteParameters(design.code, params);
       if (rewritten.changes.length === 0 && rewritten.ranges.length === 0) {
         throw new UserError("The parameters already have these values. Nothing was changed.");
       }
-      const summary =
+      // Rewritten again inside the design lock from the file as it is then: the parameter run above
+      // takes seconds, and another call (a viewer slider) or a save in OpenSCAD may have changed it.
+      const describe = () =>
         rewritten.changes.map((c) => `${c.name}: ${c.from} → ${c.to}`).join(", ") ||
         rewritten.ranges.map((r) => `${r.name} slider ${r.from} → ${r.to}`).join(", ");
+      const saved = await saveDesign(config, {
+        name,
+        source: "set-parameters",
+        note: () => describe().slice(0, 200),
+        code: (current) => {
+          rewritten = rewriteParameters(current, params);
+          return rewritten.code;
+        },
+      });
+      const summary = describe();
       const notes = rewritten.ranges.map(
         (r) =>
           `the slider of ${r.name} did not reach the new value, so its range comment changed from ${r.from} to ${r.to}.`,
       );
-      const saved = await saveDesign(config, {
-        name,
-        source: "set-parameters",
-        note: summary.slice(0, 200),
-        code: () => rewritten.code,
-      });
       const checked = await checkDesign(env, saved, ctx, wantPreview(preview), views);
       return result(
         [
           `Saved "${saved.paths.slug}" as version ${saved.saved.version}: ${summary}.`,
           ...notes.map((n) => `Note: ${n}`),
-          externalNote(design.external),
+          externalNote(design.external ?? saved.external),
           ...checked.lines,
         ]
           .filter(Boolean)
