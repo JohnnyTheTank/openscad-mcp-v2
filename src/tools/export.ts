@@ -1,10 +1,20 @@
 /** export_design: the print-ready file. This is where this server's job ends. */
 import { createHash } from "node:crypto";
+import { readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import * as z from "zod/v4";
+import type { Config } from "../config.js";
 import { UserError } from "../errors.js";
-import { buildModel, type DesignParameter, formatValidation, readParameters } from "../openscad/engine.js";
-import { readDesign } from "../workspace/designs.js";
+import { MAX_MESH_BYTES, readMesh } from "../mesh/read.js";
+import type { ExportFormat, Params } from "../openscad/args.js";
+import {
+  type BuildOutcome,
+  buildModel,
+  type DesignParameter,
+  formatValidation,
+  readParameters,
+} from "../openscad/engine.js";
+import { readDesign, scratchName } from "../workspace/designs.js";
 import { designSlug, versionLabel } from "../workspace/paths.js";
 import { isEmptyModel, printerArg } from "./analyze.js";
 import { designName, externalNote, validationData } from "./designs.js";
@@ -60,6 +70,65 @@ export function partValues(parameters: DesignParameter[], wanted: true | string[
   return values;
 }
 
+/** True when two files hold the same model: the same triangles, or the same bytes when a mesh cannot be read. */
+async function sameModel(existing: string, built: BuildOutcome & { file: string }, format: ExportFormat) {
+  const size = await stat(existing).then(
+    (s) => s.size,
+    () => undefined,
+  );
+  if (size === undefined) return false;
+  if (built.mesh && size <= MAX_MESH_BYTES) {
+    const old = await readMesh(existing, format).catch(() => undefined);
+    if (old) {
+      const a = built.mesh.triangles;
+      const b = old.triangles;
+      return (
+        built.mesh.count === old.count &&
+        Buffer.from(a.buffer, a.byteOffset, a.byteLength).equals(
+          Buffer.from(b.buffer, b.byteOffset, b.byteLength),
+        )
+      );
+    }
+  }
+  const [a, b] = await Promise.all([readFile(built.file), readFile(existing)]);
+  return a.equals(b);
+}
+
+/**
+ * buildModel that never replaces a different model. Without a file at `out` it writes there. With
+ * one, it builds next to it and keeps the existing file when the mesh is the same (3MF files carry
+ * a creation time and UUIDs, so their bytes differ on every export); a different mesh is refused,
+ * so an export never loses an earlier one. The name can repeat with the same `file_name` and other
+ * overrides, or after an included file changed.
+ */
+export async function buildExport(
+  bin: string,
+  design: Parameters<typeof buildModel>[1],
+  config: Pick<Config, "renderTimeoutMs">,
+  opts: { out: string; format: ExportFormat; params?: Params; title?: string; signal?: AbortSignal },
+): Promise<BuildOutcome> {
+  const exists = await stat(opts.out).then(
+    () => true,
+    () => false,
+  );
+  if (!exists) return buildModel(bin, design, config, opts);
+  const built = await buildModel(bin, design, config, {
+    ...opts,
+    out: scratchName(opts.out, `check.${opts.format}`),
+  });
+  if (!built.file) return built;
+  try {
+    if (!(await sameModel(opts.out, { ...built, file: built.file }, opts.format))) {
+      throw new UserError(
+        `${opts.out} already exists with a different model, and an export never replaces one. Pass another \`file_name\` for this variant, or save the change as a new version first.`,
+      );
+    }
+    return { ...built, file: opts.out, bytes: (await stat(opts.out)).size };
+  } finally {
+    await rm(built.file, { force: true });
+  }
+}
+
 const POSITION_OF_USE =
   "Position of use: an asm_ value draws the part where it sits when assembled, not in its print orientation, so it is not checked against the bed. Print the part from its plain value or the plate.";
 
@@ -71,7 +140,7 @@ export function registerExportTools(env: ToolEnv) {
     {
       title: "Export a design",
       description:
-        "OpenSCAD: renders the final geometry of a design and writes it to the design's exports folder as 3MF (default) or binary STL. Returns the absolute file path, the size and bounding box in mm, the volume, the fit per configured printer, the checks on the written mesh (closed solid, holes, inside-out faces, edges shared by 4 or more faces), bed contact and the print orientation stated in the code. The file name carries the version, so earlier exports stay, and the value of `part` when that is set; other overrides add a short hash, or `file_name`. `params` exports a variant without changing the design. `parts` writes one file per value of the design's string parameter `part` instead, each with its own size, fit and checks: `true` exports the print plate (all, print or layout), every part value and every asm_ value (a part in its position of use, not checked against the bed); a list exports the values it names. ref_ values (the user's object) and assembled/assembly are never exported. This server does not slice or print.",
+        "OpenSCAD: renders the final geometry of a design and writes it to the design's exports folder as 3MF (default) or binary STL. Returns the absolute file path, the size and bounding box in mm, the volume, the fit per configured printer, the checks on the written mesh (closed solid, holes, inside-out faces, edges shared by 4 or more faces), bed contact and the print orientation stated in the code. The file name carries the version, so earlier exports stay, and the value of `part` when that is set; other overrides add a short hash, or `file_name`. An existing file of the same name is kept when the new model has the same mesh and is never replaced by a different one: the call fails then. `params` exports a variant without changing the design. `parts` writes one file per value of the design's string parameter `part` instead, each with its own size, fit and checks: `true` exports the print plate (all, print or layout), every part value and every asm_ value (a part in its position of use, not checked against the bed); a list exports the values it names. ref_ values (the user's object) and assembled/assembly are never exported. This server does not slice or print.",
       inputSchema: z.object({
         name: designName,
         format: z.enum(["3mf", "stl"]).optional().describe('Default "3mf".'),
@@ -122,7 +191,7 @@ export function registerExportTools(env: ToolEnv) {
         const builds = await Promise.all(
           values.map(async (value) => ({
             value,
-            built: await buildModel(bin, design, config, {
+            built: await buildExport(bin, design, config, {
               out: fileName(value),
               format: fmt,
               params: { ...params, part: value },
@@ -200,7 +269,7 @@ export function registerExportTools(env: ToolEnv) {
       }
       const asm = part !== undefined && isAsm(part);
       const out = fileName(part);
-      const built = await buildModel(bin, design, config, {
+      const built = await buildExport(bin, design, config, {
         out,
         format: fmt,
         params,

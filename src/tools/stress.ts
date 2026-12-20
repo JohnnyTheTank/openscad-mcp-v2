@@ -136,7 +136,7 @@ export function registerStressTools(env: ToolEnv) {
           .min(1)
           .max(MAX_STRESS_PARAMS)
           .optional()
-          .describe("The number parameters to try. Default: the first 12 in the file."),
+          .describe(`The number parameters to try. Default: the first ${MAX_STRESS_PARAMS} in the file.`),
         params: paramsArg,
         min_wall: z
           .number()

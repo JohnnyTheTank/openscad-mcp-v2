@@ -416,11 +416,11 @@ Or start with the prompt `new_design`. Designs are saved in `~/openscad-designs`
 | `OPENSCAD_PATH` | auto-detect | OpenSCAD executable, a command name, or the `.app` bundle on macOS |
 | `OPENSCAD_MCP_WORKSPACE` | `~/openscad-designs` | Folder with one sub-folder per design |
 | `OPENSCAD_MCP_PRINTERS` | `generic` (256 × 256 × 256 mm) | Comma-separated printer profiles, see below; the first is the default |
-| `OPENSCAD_MCP_PREVIEW` | `auto` | `auto`: `create_design` and `update_design` attach an image. `never`: only `render_views` renders |
+| `OPENSCAD_MCP_PREVIEW` | `auto` | `auto`: `create_design`, `update_design`, `set_parameters`, `restore_version` and `link_file` attach an image. `never`: only `render_views` renders, or a call with `preview: true` |
 | `OPENSCAD_MCP_IMAGE_SIZE` | `800x600` | Size of rendered images in pixels |
 | `OPENSCAD_MCP_COLORSCHEME` | `Tomorrow` | OpenSCAD colour scheme for images |
 | `OPENSCAD_MCP_PREVIEW_TIMEOUT_MS` | `60000` | Limit for validation and the automatic image |
-| `OPENSCAD_MCP_RENDER_TIMEOUT_MS` | `300000` | Limit for `render_views`, `analyze_design`, `measure_design` and `export_design` |
+| `OPENSCAD_MCP_RENDER_TIMEOUT_MS` | `300000` | Limit per OpenSCAD run of a full render: `render_views` (also sections), `analyze_design`, `measure_design`, `check_assembly`, `check_parameters`, `export_design` and the 3D viewer (`show_model`, `viewer_mesh`) |
 | `OPENSCAD_MCP_MANAGE_GUI_PREFS` | `true` | `false`: never change OpenSCAD's "Automatic Reload and Preview" setting |
 
 ### Printer profiles
@@ -459,7 +459,7 @@ A single call can name another one: `printer: "x1c"` or `printer: "300x300x400"`
 | `check_parameters` | Renders the design with each number parameter at the ends of its Customizer range (±10 % without one), one at a time: failed `assert()`s with their message, empty or open models, walls thinner than `min_wall` (sampled with rays from the surface), and parameters that change nothing |
 | `check_assembly` | Renders every `asm_<name>` value of the `part` parameter (a part in its position of use) and every `ref_<name>` value (the user's object, such as a desk top or a jar) and checks each pair: overlap in mm³ and where, touching with the contact area, or apart with the nearest gap; `variants` checks up to 4 poses in one call |
 | `measure_design` | Distances in the rendered model: solid and empty stretches along lines parallel to X, Y or Z (wall thickness, the gap between two parts, hole widths), and whether points are in material; optional parameter overrides, e.g. an assembled pose |
-| `export_design` | 3MF (default) or binary STL into the design's `exports/` folder, with path, size and fit, named after the `part` value it draws; `parts: true` writes one file each for the print plate, every part and every `asm_` part (in its position of use) from the design's `part` parameter, `parts: ["lid"]` the values listed; `ref_` values are never exported |
+| `export_design` | 3MF (default) or binary STL into the design's `exports/` folder, with path, size and fit, named after the `part` value it draws; an existing file is never replaced by a different model; `parts: true` writes one file each for the print plate, every part and every `asm_` part (in its position of use) from the design's `part` parameter, `parts: ["lid"]` the values listed; `ref_` values are never exported |
 | `record_learning`, `list_learnings`, `forget_learning` | Lessons for later designs: your corrections and preferences, techniques that failed or worked |
 
 Resources: `openscad://guidelines/3d-printing`, `openscad://guidelines/openscad-reference`, `openscad://guidelines/libraries`, `openscad://guidelines/learnings`, `openscad://design/{name}`, and the viewer page `ui://openscad-mcp-v2/viewer.html` (MCP Apps; it calls the app-only tool `viewer_mesh`, which hosts with MCP Apps keep away from the model and which logs every call to stderr, so the host's MCP log shows whether the viewer's request arrived). Prompts: `new_design`, `refine_design`.
@@ -542,6 +542,7 @@ Printer servers can start a print without asking. This server's instructions tel
 - The closed-solid check reads the exported mesh. Above 256 MB it is skipped.
 - Overhangs are found, but whether one needs supports is left to the model: a flat region between two walls is a bridge, a ledge is not, and the server does not tell them apart. Wall thickness is measured where `measure_design` is asked to look, and sampled from 400 points by `check_parameters`, which can miss a thin spot smaller than the sample spacing. The slicer preview is the final check.
 - Images show the bounding box fitted to the frame; there is no free camera yet.
+- `check_assembly` renders every `asm_`/`ref_` value once per pose: at most 12 values × 4 `variants`, 48 full renders in one call, plus one intersection run per pair whose bounding boxes meet, per pose, each limited by `OPENSCAD_MCP_RENDER_TIMEOUT_MS`. `check_parameters` renders up to 12 parameters at both ends of their range plus once as the design is, 25 renders.
 - Of a linked file only the file itself is edited; files it includes stay as they are. Code typed in OpenSCAD but not saved is not visible to the server.
 
 ## Benchmark
