@@ -40,7 +40,7 @@ const NOISE: RegExp[] = [
   /^Could not initialize localization/,
   /^Rendering Polygon Mesh/,
   /^Top level object is a/,
-  /^(Status|Genus|Vertices|Facets|Simple|Halfedges|Edges|Halffacets|Volumes|Valid):/,
+  /^(Status|Genus|Vertices|Facets|Simple|Halfedges|Edges|Halffacets|Volumes|Valid|Convex):/,
   /^Parsing design/,
   /^Using .* for (preview|rendering)/,
   /^Fontconfig /,
@@ -56,6 +56,9 @@ const PROMOTED: RegExp[] = [
   /^Ignoring unknown (variable|module|function) /,
   /^Can't find include file /,
   /^Can't open (library|include) /,
+  // import() and surface() of a file that is not there (checked with 2026.10): exit 0, part missing.
+  /^Can't open import file /,
+  /^The file '.*' couldn't be opened/,
 ];
 
 const LOCATION_RES: RegExp[] = [
@@ -85,6 +88,12 @@ function locate(text: string): Pick<Diagnostic, "message" | "file" | "line"> {
 const MAX_OTHER = 40;
 const MAX_ECHO = 200;
 const MAX_TRACE = 8;
+/** Longest echo, trace or other line kept; the code decides what it prints (a whole file, a loop). */
+const MAX_LINE = 500;
+/** Longest diagnostic message kept. */
+const MAX_MESSAGE = 1000;
+
+const cap = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
 export function parseConsole(text: string): ConsoleReport {
   const report: ConsoleReport = { errors: [], warnings: [], echo: [], other: [] };
@@ -94,7 +103,8 @@ export function parseConsole(text: string): ConsoleReport {
 
   const add = (given: Diagnostic["severity"], raw: string) => {
     const severity = given === "warning" && PROMOTED.some((re) => re.test(raw)) ? "error" : given;
-    const d: Diagnostic = { severity, ...locate(raw) };
+    const found = locate(raw);
+    const d: Diagnostic = { severity, ...found, message: cap(found.message, MAX_MESSAGE) };
     const key = `${severity}|${d.message}|${d.file ?? ""}|${d.line ?? ""}`;
     const known = seen.get(key);
     if (known) {
@@ -115,12 +125,12 @@ export function parseConsole(text: string): ConsoleReport {
     else if ((m = /^(?:WARNING|DEPRECATED|UI-WARNING|FONT-WARNING|EXPORT-WARNING): (.*)$/.exec(line)))
       add("warning", m[1]!);
     else if ((m = /^ECHO: (.*)$/.exec(line))) {
-      if (report.echo.length < MAX_ECHO) report.echo.push(m[1]!);
+      if (report.echo.length < MAX_ECHO) report.echo.push(cap(m[1]!, MAX_LINE));
       else echoDropped++;
     } else if ((m = /^TRACE: (.*)$/.exec(line))) {
       if (last && (last.count ?? 1) === 1) {
         last.trace ??= [];
-        if (last.trace.length < MAX_TRACE) last.trace.push(m[1]!);
+        if (last.trace.length < MAX_TRACE) last.trace.push(cap(m[1]!, MAX_LINE));
       }
     } else if (/^Can't parse file /.test(line)) {
       // Follows a "Parser error" line; an error of its own only when that line is missing.
@@ -130,7 +140,7 @@ export function parseConsole(text: string): ConsoleReport {
     } else if (/^Can't open (input|file|library|include)/i.test(line) || /^Can't read /.test(line)) {
       add("error", line);
     } else if (!NOISE.some((re) => re.test(line.trim()))) {
-      if (report.other.length < MAX_OTHER) report.other.push(line);
+      if (report.other.length < MAX_OTHER) report.other.push(cap(line, MAX_LINE));
     }
   }
   if (echoDropped) report.echo.push(`… ${echoDropped} more echo lines not shown`);

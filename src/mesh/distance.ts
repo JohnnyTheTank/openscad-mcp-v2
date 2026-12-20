@@ -136,9 +136,13 @@ export class TriangleGrid {
     return Math.floor((v - this.box.min[axis]!) / this.h);
   }
 
-  /** Cell indices stay within ±2^20 for any part a printer can hold. */
+  /**
+   * One number per cell, exact as long as it stays below 2^53: 17 bits per axis, so cell indices
+   * within ±2^16 (cells are at least 0.5 mm, so 32 m in every direction). Wider fields rounded the
+   * Z index away and turned the grid into columns.
+   */
   private static key(i: number, j: number, k: number): number {
-    return ((i + 1048576) * 2097152 + (j + 1048576)) * 2097152 + (k + 1048576);
+    return ((i + 65536) * 131072 + (j + 65536)) * 131072 + (k + 65536);
   }
 
   /** Triangles whose cells overlap the box from `lo` to `hi`, each once. */

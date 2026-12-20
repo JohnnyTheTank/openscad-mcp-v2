@@ -21,7 +21,7 @@ import {
   validateArgs,
 } from "./args.js";
 import { type Diagnostic, withSourceExcerpts } from "./parse.js";
-import { type RunReport, runOpenScad, toReport } from "./run.js";
+import { type RawRun, type RunReport, runOpenScad, toReport } from "./run.js";
 
 export type ReportedDiagnostic = Diagnostic & { source?: string };
 
@@ -250,29 +250,51 @@ async function renderDirect(
 ): Promise<ViewRun> {
   const view = opts.view;
   const file = path.join(design.paths.renders, `${view}${opts.mode === "preview" ? "-preview" : ""}.png`);
-  await rm(file, { force: true });
-  const run = await runOpenScad(bin, {
-    args: imageArgs({
-      file: scadFileName(design.paths),
-      out: file,
-      view,
-      mode: opts.mode,
-      size: opts.size ?? config.imageSize,
-      colorScheme: config.colorScheme,
-      params: opts.params,
+  const { report, data } = await renderPng(file, view, opts.timeoutMs, (out) =>
+    runOpenScad(bin, {
+      args: imageArgs({
+        file: scadFileName(design.paths),
+        out,
+        view,
+        mode: opts.mode,
+        size: opts.size ?? config.imageSize,
+        colorScheme: config.colorScheme,
+        params: opts.params,
+      }),
+      cwd: scadDir(design.paths),
+      timeoutMs: opts.timeoutMs,
+      signal: opts.signal,
     }),
-    cwd: scadDir(design.paths),
-    timeoutMs: opts.timeoutMs,
-    signal: opts.signal,
-  });
-  const report = toReport(run, opts.timeoutMs);
-  const png = report.ok ? await readFile(file).catch(() => undefined) : undefined;
-  const data = png?.subarray(0, 4).equals(PNG_MAGIC) ? png.toString("base64") : undefined;
-  if (report.ok && !data) {
-    report.ok = false;
-    report.errors.push({ severity: "error", message: `OpenSCAD wrote no image for the ${view} view.` });
-  }
+  );
   return { view, file, report, ...(data ? { data } : {}) };
+}
+
+/**
+ * Renders into a scratch file next to `file` and moves the PNG into place: two renders of the same
+ * view at once (a save's image and render_views) never read each other's half-written file. A
+ * failed render removes the old image, so no stale picture is left behind.
+ */
+async function renderPng(
+  file: string,
+  view: ViewName,
+  timeoutMs: number,
+  start: (out: string) => Promise<RawRun>,
+): Promise<{ report: RunReport; data?: string }> {
+  const tmp = scratchName(file, "png");
+  try {
+    const report = toReport(await start(tmp), timeoutMs);
+    const png = report.ok ? await readFile(tmp).catch(() => undefined) : undefined;
+    const data = png?.subarray(0, 4).equals(PNG_MAGIC) ? png.toString("base64") : undefined;
+    if (report.ok && !data) {
+      report.ok = false;
+      report.errors.push({ severity: "error", message: `OpenSCAD wrote no image for the ${view} view.` });
+    }
+    if (data) await rename(tmp, file);
+    else await rm(file, { force: true });
+    return { report, ...(data ? { data } : {}) };
+  } finally {
+    await rm(tmp, { force: true });
+  }
 }
 
 /**
@@ -383,22 +405,35 @@ export async function readParameters(
   config: Pick<Config, "previewTimeoutMs">,
   signal?: AbortSignal,
 ): Promise<DesignParameter[]> {
+  return (await readParametersReport(bin, design, config, signal)).parameters;
+}
+
+/** The parameters, and the console outcome of the run: an empty list may mean the code does not parse. */
+export async function readParametersReport(
+  bin: string,
+  design: DesignRef,
+  config: Pick<Config, "previewTimeoutMs">,
+  signal?: AbortSignal,
+): Promise<{ parameters: DesignParameter[]; report: RunReport }> {
   const run = await runOpenScad(bin, {
     args: paramArgs(scadFileName(design.paths)),
     cwd: scadDir(design.paths),
     timeoutMs: config.previewTimeoutMs,
     signal,
   });
+  const report = toReport(run, config.previewTimeoutMs);
   try {
     const start = run.stdout.indexOf("{");
     const parsed = JSON.parse(run.stdout.slice(start)) as { parameters?: DesignParameter[] };
-    return (parsed.parameters ?? []).filter((p) => typeof p?.name === "string");
+    return { parameters: (parsed.parameters ?? []).filter((p) => typeof p?.name === "string"), report };
   } catch {
-    return [];
+    return { parameters: [], report };
   }
 }
 
 export interface Geometry {
+  /** Why the written mesh could not be read (it is not too large, it failed to parse). */
+  readError?: string;
   /** Extent in mm: [x, y, z]. */
   size: [number, number, number];
   min: [number, number, number];
@@ -499,11 +534,17 @@ export async function buildModel(
     const outcome: BuildOutcome = { report: annotate(report, design), geometry, file: opts.out, bytes: size };
     if (geometry && size <= MAX_MESH_BYTES) {
       // The written mesh is the truth: OpenSCAD's summary checks closedness only after a boolean.
-      const mesh = await readMesh(opts.out, opts.format).catch(() => undefined);
+      let readError: string | undefined;
+      const mesh = await readMesh(opts.out, opts.format).catch((e: Error) => {
+        readError = e.message;
+        return undefined;
+      });
       if (mesh) {
         const check = inspectMesh(mesh);
         outcome.mesh = mesh;
         outcome.geometry = { ...geometry, closed: check.closed, check, vertices: check.vertices };
+      } else if (readError) {
+        outcome.geometry = { ...geometry, readError };
       }
     }
     return outcome;
@@ -595,27 +636,21 @@ export async function renderScadViews(
   return Promise.all(
     opts.views.map(async (view) => {
       const file = opts.out(view);
-      await rm(file, { force: true });
-      const run = await runOpenScad(bin, {
-        args: imageArgs({
-          file: opts.file,
-          out: file,
-          view,
-          mode: "render",
-          size: config.imageSize,
-          colorScheme: config.colorScheme,
+      const { report, data } = await renderPng(file, view, config.renderTimeoutMs, (out) =>
+        runOpenScad(bin, {
+          args: imageArgs({
+            file: opts.file,
+            out,
+            view,
+            mode: "render",
+            size: config.imageSize,
+            colorScheme: config.colorScheme,
+          }),
+          cwd: opts.cwd,
+          timeoutMs: config.renderTimeoutMs,
+          signal: opts.signal,
         }),
-        cwd: opts.cwd,
-        timeoutMs: config.renderTimeoutMs,
-        signal: opts.signal,
-      });
-      const report = toReport(run, config.renderTimeoutMs);
-      const png = report.ok ? await readFile(file).catch(() => undefined) : undefined;
-      const data = png?.subarray(0, 4).equals(PNG_MAGIC) ? png.toString("base64") : undefined;
-      if (report.ok && !data) {
-        report.ok = false;
-        report.errors.push({ severity: "error", message: `OpenSCAD wrote no image for the ${view} view.` });
-      }
+      );
       return { view, file, report, ...(data ? { data } : {}) };
     }),
   );

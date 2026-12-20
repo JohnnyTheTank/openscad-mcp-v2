@@ -117,7 +117,9 @@ describe("render_views with assembly", () => {
     );
     const calls = await env.calls();
     const scene = calls.find((c) => c.args.includes("scene.scad"));
-    expect(scene?.args.some((a: string) => a.endsWith("assembly-iso.png"))).toBe(true);
+    // Rendered into a scratch file next to renders/assembly-iso.png, then moved there.
+    expect(scene?.args.some((a: string) => /\.assembly-iso\.png\.[0-9a-f]+\.png$/.test(a))).toBe(true);
+    expect(r.text).toMatch(/renders[\\/]assembly-iso\.png/);
   });
 
   it("cuts the assembly open and refuses preview mode", async () => {

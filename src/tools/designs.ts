@@ -22,6 +22,7 @@ import {
   createDesign,
   ensureWorkspace,
   listDesigns,
+  MAX_CODE_BYTES,
   readDesign,
   readVersion,
   type SaveResult,
@@ -81,13 +82,17 @@ export interface Checked {
   validation?: Validation;
 }
 
-export function validationData(v: Validation): Record<string, unknown> {
+/** The console outcome as structured data, cut where formatValidation cuts the text. */
+export function validationData(v: Validation, maxEcho = 40): Record<string, unknown> {
   return {
     ok: v.ok,
-    errors: v.errors,
-    warnings: v.warnings,
+    errors: v.errors.slice(0, 30),
+    warnings: v.warnings.slice(0, 30),
+    ...(v.errors.length > 30 ? { errors_total: v.errors.length } : {}),
+    ...(v.warnings.length > 30 ? { warnings_total: v.warnings.length } : {}),
     ...(v.libraryWarnings.length ? { library_warnings: v.libraryWarnings.length } : {}),
-    echo: v.echo,
+    echo: v.echo.slice(0, maxEcho),
+    ...(v.echo.length > maxEcho ? { echo_total: v.echo.length } : {}),
     duration_ms: v.durationMs,
     ...(v.failure ? { failure: v.failure } : {}),
   };
@@ -230,7 +235,7 @@ export function registerDesignTools(env: ToolEnv) {
         "OpenSCAD: saves new SCAD code as a design (version 1), validates it with OpenSCAD and returns errors, warnings and echo output with the affected source lines. A valid design comes back with an image of the rendered model: isometric, or the sides listed in `views`. In clients that render MCP Apps the result also opens the interactive 3D viewer of show_model. Fails when the name is taken.",
       inputSchema: z.object({
         name: designName,
-        code: z.string().min(1).describe("Complete OpenSCAD source of the design."),
+        code: z.string().min(1).max(MAX_CODE_BYTES).describe("Complete OpenSCAD source of the design."),
         description: z
           .string()
           .max(300)
@@ -269,8 +274,12 @@ export function registerDesignTools(env: ToolEnv) {
         edits: z
           .array(
             z.object({
-              old_string: z.string().min(1).describe("Exact text in the current code, including whitespace."),
-              new_string: z.string().describe("Replacement text."),
+              old_string: z
+                .string()
+                .min(1)
+                .max(MAX_CODE_BYTES)
+                .describe("Exact text in the current code, including whitespace."),
+              new_string: z.string().max(MAX_CODE_BYTES).describe("Replacement text."),
               replace_all: z
                 .boolean()
                 .optional()
@@ -281,7 +290,12 @@ export function registerDesignTools(env: ToolEnv) {
           .max(50)
           .optional()
           .describe("Targeted replacements, applied in order. Use this or `code`."),
-        code: z.string().min(1).optional().describe("Complete new source. Use this or `edits`."),
+        code: z
+          .string()
+          .min(1)
+          .max(MAX_CODE_BYTES)
+          .optional()
+          .describe("Complete new source. Use this or `edits`."),
         note: z.string().max(200).optional().describe("What changed, for the version history."),
         preview: previewArg,
         views: previewViewsArg,
@@ -399,7 +413,7 @@ export function registerDesignTools(env: ToolEnv) {
         ]
           .filter(Boolean)
           .join("\n"),
-        { name: design.paths.slug, version: design.meta.version, ...validationData(validation) },
+        { name: design.paths.slug, version: design.meta.version, ...validationData(validation, 200) },
       );
     }),
   );

@@ -156,10 +156,21 @@ export async function runningPids(sys: GuiSystem, location: OpenScadLocation): P
   const pattern = location.appBundle ? `${location.appBundle}/Contents/MacOS/` : location.bin;
   const r = await sys.run("pgrep", ["-f", pattern]);
   if (r.code !== 0) return [];
-  return r.stdout
+  const pids = r.stdout
     .split(/\s+/)
     .map(Number)
     .filter((n) => Number.isInteger(n) && n > 0);
+  if (pids.length === 0) return pids;
+  // The server's own command-line renders run the same binary: they are not a window. They are
+  // the ones with an output file (`-o`); without `ps` every match counts.
+  const ps = await sys.run("ps", ["-o", "pid=,args=", "-p", pids.join(",")]);
+  if (ps.code !== 0) return pids;
+  const renders = new Set<number>();
+  for (const line of ps.stdout.split("\n")) {
+    const m = /^\s*(\d+)\s+(.*)$/.exec(line);
+    if (m && /(^|\s)(-o|--export-format)(\s|=|$)/.test(m[2]!)) renders.add(Number(m[1]));
+  }
+  return pids.filter((p) => !renders.has(p));
 }
 
 interface GuiState {
