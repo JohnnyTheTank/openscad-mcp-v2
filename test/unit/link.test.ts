@@ -66,7 +66,8 @@ describe("linking an existing file", () => {
     });
     expect(saved.saved.version).toBe(2);
     expect(await readFile(file, "utf8")).toBe("d = 25;\ncylinder(d = d, h = 5);\n");
-    expect((await stat(file)).mode & 0o777).toBe(0o640);
+    // Windows has no Unix permission bits to keep.
+    if (process.platform !== "win32") expect((await stat(file)).mode & 0o777).toBe(0o640);
     expect((await readVersion(saved.paths, 1)).code).toContain("d = 20");
   });
 
@@ -146,8 +147,8 @@ describe("finding .scad files", () => {
     await createDesign(config, { name: "part", code: "cube(1);" });
     const r = await findScadFiles(config, root);
     expect(r.files.map((f) => path.relative(root, f.path)).sort()).toEqual([
-      "projects/a.SCAD",
-      "projects/knob/Knob v2.scad",
+      path.join("projects", "a.SCAD"),
+      path.join("projects", "knob", "Knob v2.scad"),
     ]);
     expect(r.skipped_workspace).toBe(true);
     await expect(findScadFiles(config, config.workspace)).rejects.toThrow(/workspace/);

@@ -1,3 +1,4 @@
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   type AgentRun,
@@ -396,6 +397,9 @@ describe("bench claude -p driver", () => {
     expect(args).toContain("--strict-mcp-config");
     expect(at("--disallowedTools")).toBe("mcp__openscad__open_in_openscad,mcp__openscad__export_design");
     const server = JSON.parse(at("--mcp-config")!).mcpServers.openscad;
-    expect(server.env).toMatchObject({ OPENSCAD_MCP_WORKSPACE: "/tmp/ws", OPENSCAD_MCP_PRINTERS: "a1" });
+    expect(server.env).toMatchObject({
+      OPENSCAD_MCP_WORKSPACE: path.resolve("/tmp/ws"),
+      OPENSCAD_MCP_PRINTERS: "a1",
+    });
   });
 });

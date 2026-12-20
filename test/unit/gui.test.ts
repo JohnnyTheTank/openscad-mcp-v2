@@ -1,3 +1,4 @@
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   type GuiSystem,
@@ -216,7 +217,9 @@ describe("openInGui elsewhere", () => {
       enabled_auto_reload: true,
     });
     expect(linux.spawned).toEqual([["/usr/bin/openscad", FILE]]);
-    expect(linux.files.get("/home/me/.config/OpenSCAD/OpenSCAD.conf")).toBe("[design]\nautoReload=true\n");
+    expect(linux.files.get(path.join("/home/me", ".config", "OpenSCAD", "OpenSCAD.conf"))).toBe(
+      "[design]\nautoReload=true\n",
+    );
 
     const again = await openInGui({
       location: linuxLocation,

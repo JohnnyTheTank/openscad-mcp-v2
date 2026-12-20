@@ -13,13 +13,22 @@ import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** The mcpb CLI that validates the manifest and packs the folder; pinned so builds repeat. */
-const MCPB_CLI = "@anthropic-ai/mcpb@2.1.2";
-
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const stage = path.join(root, "build", "mcpb");
-const npx = process.platform === "win32" ? "npx.cmd" : "npx";
-const run = (args: string[]) => execFileSync(npx, args, { cwd: root, stdio: "inherit" });
+
+/**
+ * Runs the command-line tool of an installed devDependency (the mcpb CLI that validates the
+ * manifest and packs the folder is one, so its version is in package-lock.json). The script that
+ * node_modules/.bin links to is run with this Node: on Windows, .bin holds .cmd wrappers, and
+ * execFileSync without a shell refuses those (npx.cmd too).
+ */
+async function run(pkgName: string, command: string, args: string[]) {
+  const dir = path.join(root, "node_modules", ...pkgName.split("/"));
+  const { bin } = JSON.parse(await readFile(path.join(dir, "package.json"), "utf8"));
+  const script = typeof bin === "string" ? bin : bin?.[command];
+  if (!script) throw new Error(`${pkgName} has no command "${command}"; run npm ci.`);
+  execFileSync(process.execPath, [path.join(dir, script), ...args], { cwd: root, stdio: "inherit" });
+}
 
 const pkg = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
 const manifest = JSON.parse(await readFile(path.join(root, "manifest.json"), "utf8"));
@@ -29,8 +38,8 @@ if (manifest.version !== pkg.version) {
 }
 
 await rm(stage, { recursive: true, force: true });
-run(["tsup", "--config", "tsup.bundle.config.ts"]);
-run(["tsx", "scripts/build-viewer.ts", path.join(stage, "dist", "viewer.html")]);
+await run("tsup", "tsup", ["--config", "tsup.bundle.config.ts"]);
+await run("tsx", "tsx", ["scripts/build-viewer.ts", path.join(stage, "dist", "viewer.html")]);
 await copyFile(path.join(root, "manifest.json"), path.join(stage, "manifest.json"));
 await copyFile(path.join(root, "assets", "icon.png"), path.join(stage, "icon.png"));
 await writeFile(
@@ -42,5 +51,5 @@ await copyFile(path.join(root, "LICENSE"), path.join(stage, "LICENSE"));
 const out = path.join(root, "build", `${pkg.name}-${pkg.version}.mcpb`);
 await mkdir(path.dirname(out), { recursive: true });
 await rm(out, { force: true });
-run(["-y", MCPB_CLI, "pack", stage, out]);
+await run("@anthropic-ai/mcpb", "mcpb", ["pack", stage, out]);
 console.log(`\nBundle: ${out}`);

@@ -9,3 +9,6 @@ coverage/
 .claude/worktrees/
 bench/results/
 build/
+__pycache__/
+.venv/
+.claude/settings.local.json
