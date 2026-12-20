@@ -1,5 +1,21 @@
 # Changelog — openscad-mcp-v2
 
+## Unreleased
+
+### Fixed
+
+- `set_parameters` applies its values to the file as it is when it saves, not as it was before the parameter run: two slider changes in the viewer at once, or a save in OpenSCAD's editor during the call, are no longer reverted.
+- A failed `assert()` after more than 2 MB of console output (an `echo()` in a loop) counted as success, because the `ERROR` line came after the output cap. Past the cap, diagnostic lines are still read.
+- A missing `import()` or `surface()` file is an error, not a warning: OpenSCAD exits with 0 and leaves that piece out. Validation does not evaluate `import()`; every run that builds geometry (images, analysis, export) reports it.
+- Version files are created exclusively at the next free number: a design created again under a name whose `versions/` folder is still there, or a second server process on the same workspace, no longer overwrites a version.
+- A sealed cavity is part of the body around it: `analyze_design` reported a cube with a closed hollow inside as two bodies, one with negative volume, and overlap volumes added the cavity instead of subtracting it.
+- Wall thickness, gaps and contact areas on tall parts are much faster: the triangle grid lost its Z index to rounding and searched whole columns (102 400 triangles: 6.8 s → 0.4 s).
+- A triangle whose corners weld together no longer makes a normal edge look "shared by 4 faces".
+
+### Changed
+
+- The server instructions are shorter (3820 characters) and start with the rule on exporting and printing: Claude Code cut the previous text off before that rule.
+
 ## 1.6.0 — 2026-12-07
 
 ### Changed

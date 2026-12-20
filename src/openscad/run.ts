@@ -22,6 +22,45 @@ export interface RawRun {
 
 const MAX_OUTPUT = 2 * 1024 * 1024;
 const MAX_PARALLEL = 3;
+/** Diagnostic lines still kept from output past MAX_OUTPUT. */
+const MAX_LATE_LINES = 1000;
+/** Lines that decide success or carry a diagnostic; parseConsole reads them. */
+const DIAGNOSTIC_LINE =
+  /^(?:ERROR|WARNING|DEPRECATED|UI-WARNING|FONT-WARNING|EXPORT-WARNING|TRACE): |^Can't |^Current top level object /;
+
+/**
+ * Collects a stream up to MAX_OUTPUT. Past that it keeps reading and keeps only diagnostic lines:
+ * an ERROR after megabytes of echo output (a failed assert() at the end of a loop) still decides
+ * the run.
+ */
+function capped() {
+  let text = "";
+  let partial = "";
+  let late = 0;
+  let dropped = 0;
+  const keep = (line: string) => {
+    if (late < MAX_LATE_LINES && DIAGNOSTIC_LINE.test(line.trimEnd())) {
+      text += `\n${line}`;
+      late++;
+    } else if (line.trim()) dropped++;
+  };
+  return {
+    push(chunk: string) {
+      if (text.length < MAX_OUTPUT) {
+        text += chunk;
+        return;
+      }
+      const lines = (partial + chunk).split("\n");
+      partial = lines.pop() ?? "";
+      for (const line of lines) keep(line);
+    },
+    done(): string {
+      if (partial) keep(partial);
+      partial = "";
+      return dropped ? `${text}\n… ${dropped} more lines of output not kept` : text;
+    },
+  };
+}
 
 let running = 0;
 const waiting: (() => void)[] = [];
@@ -47,8 +86,8 @@ export function runOpenScad(bin: string, opts: RunOptions): Promise<RawRun> {
           resolve({ exitCode: null, stdout: "", stderr: "", durationMs: 0, timedOut: false, aborted: true });
           return;
         }
-        let stdout = "";
-        let stderr = "";
+        const stdout = capped();
+        const stderr = capped();
         let timedOut = false;
         let aborted = false;
         let settled = false;
@@ -64,8 +103,8 @@ export function runOpenScad(bin: string, opts: RunOptions): Promise<RawRun> {
           opts.signal?.removeEventListener("abort", onAbort);
           resolve({
             exitCode,
-            stdout,
-            stderr,
+            stdout: stdout.done(),
+            stderr: stderr.done(),
             durationMs: Date.now() - started,
             timedOut,
             aborted,
@@ -84,12 +123,8 @@ export function runOpenScad(bin: string, opts: RunOptions): Promise<RawRun> {
           kill();
         };
         opts.signal?.addEventListener("abort", onAbort, { once: true });
-        child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
-          if (stdout.length < MAX_OUTPUT) stdout += chunk;
-        });
-        child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
-          if (stderr.length < MAX_OUTPUT) stderr += chunk;
-        });
+        child.stdout.setEncoding("utf8").on("data", (chunk: string) => stdout.push(chunk));
+        child.stderr.setEncoding("utf8").on("data", (chunk: string) => stderr.push(chunk));
         child.on("error", (err) => finish(null, err.message));
         child.on("close", (code) => finish(code));
       }),
