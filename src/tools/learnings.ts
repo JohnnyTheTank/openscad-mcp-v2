@@ -10,8 +10,12 @@ import {
   MAX_TEXT,
   readLearnings,
   recordLearning,
+  shown,
 } from "../workspace/learnings.js";
 import { READ, result, safe, type ToolEnv, WRITE, WRITE_IDEMPOTENT } from "./util.js";
+
+/** list_learnings shows at most this many, the newest: forgotten ones pile up over time. */
+const MAX_LISTED = 2 * MAX_LEARNINGS;
 
 const learningId = z.number().int().positive().describe("Id of the learning, as list_learnings shows it.");
 
@@ -81,7 +85,15 @@ export function registerLearningTools(env: ToolEnv) {
     },
     safe(async ({ category, include_forgotten }) => {
       const all = include_forgotten ? await readLearnings(config) : await activeLearnings(config);
-      const learnings = all.filter((l) => !category || l.category === category);
+      const matching = all.filter((l) => !category || l.category === category);
+      // learnings.json can be changed by hand: the same caps as in get_guidelines, on every field.
+      const learnings = matching.slice(-MAX_LISTED).map((l) => ({
+        ...l,
+        text: shown(l.text, MAX_TEXT),
+        reason: shown(l.reason, MAX_REASON),
+        ...(l.design ? { design: shown(l.design, 80) } : {}),
+        ...(l.forgotten_reason ? { forgotten_reason: shown(l.forgotten_reason, MAX_REASON) } : {}),
+      }));
       const lines = learnings.map(
         (l) =>
           `- #${l.id} [${l.category}] ${l.text} — ${l.reason}${l.design ? ` (${l.design})` : ""}, ${l.created_at.slice(0, 10)}${l.forgotten_at ? ` — forgotten: ${l.forgotten_reason}` : ""}`,
@@ -92,6 +104,9 @@ export function registerLearningTools(env: ToolEnv) {
             ? `${learnings.length} learning${learnings.length === 1 ? "" : "s"}${category ? ` in "${category}"` : ""}:`
             : `No ${include_forgotten ? "" : "active "}learnings${category ? ` in "${category}"` : ""}.`,
           ...lines,
+          ...(matching.length > learnings.length
+            ? [`${matching.length - learnings.length} older ones are not shown.`]
+            : []),
         ].join("\n"),
         { learnings, file: learningsFile(config) },
       );

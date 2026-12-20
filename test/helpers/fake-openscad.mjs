@@ -31,6 +31,27 @@ if (args.includes("--info")) {
   process.exit(0);
 }
 
+// The real OpenSCAD exits 1 on an option it does not know; so does the fake, so a typo in
+// src/openscad/args.ts fails `npm test`, not only the smoke job. Options with a value take the next argument.
+const WITH_VALUE = new Set(["-o", "-D", "-O", "--export-format", "--summary", "--summary-file"]);
+const FLAGS = [
+  /^--render=true$/,
+  /^--imgsize=\d+,\d+$/,
+  /^--camera=[-\d.,]+$/,
+  /^--autocenter$/,
+  /^--viewall$/,
+  /^--projection=[po]$/,
+  /^--colorscheme=.+$/,
+  /^--view=[a-z,]+$/,
+];
+for (let i = 0; i < args.length - 1; i++) {
+  if (WITH_VALUE.has(args[i])) i++;
+  else if (!FLAGS.some((re) => re.test(args[i]))) {
+    console.error(`Unknown option: ${args[i]}`);
+    process.exit(1);
+  }
+}
+
 const outputs = [];
 const defines = {};
 let format;
@@ -59,6 +80,12 @@ if (has("hang") || (has("slowrender") && args.includes("--render=true"))) {
 }
 
 function run() {
+  // Like OpenSCAD: a file that does not parse fails every call, the parameter export included.
+  if (has("syntax")) {
+    say(`ERROR: Parser error: syntax error in file ${name}, line 2`);
+    say(`Can't parse file '${name}'!`);
+    process.exit(1);
+  }
   if (format === "param") {
     const parameters = [];
     for (const line of code.split("\n")) {
@@ -84,11 +111,6 @@ function run() {
     }
     console.log(JSON.stringify({ parameters, title: name.replace(/\.scad$/, "") }));
     process.exit(0);
-  }
-  if (has("syntax")) {
-    say(`ERROR: Parser error: syntax error in file ${name}, line 2`);
-    say(`Can't parse file '${name}'!`);
-    process.exit(1);
   }
   if (has("warn")) say(`WARNING: undefined operation (undefined + number) in file ${name}, line 1`);
   if (has("libwarn")) {

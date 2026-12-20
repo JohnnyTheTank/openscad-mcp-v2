@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseConsole, withSourceExcerpts } from "../../src/openscad/parse.js";
-import { toReport } from "../../src/openscad/run.js";
+import { runOpenScad, toReport } from "../../src/openscad/run.js";
 import { fixture } from "../helpers.js";
 
 const raw = (stderr: string, exitCode = 0) => ({
@@ -33,6 +33,15 @@ describe("parseConsole", () => {
     ]);
     expect(r.echo).toEqual(['"outer", 34', "preview = true"]);
     expect(r.other).toEqual([]);
+  });
+
+  it("caps the length of echo, trace and diagnostic lines", () => {
+    const long = "x".repeat(5000);
+    const r = parseConsole(`ECHO: ${long}\nERROR: ${long}\nTRACE: ${long}\n${long}`);
+    expect(r.echo[0]).toHaveLength(500);
+    expect(r.errors[0]!.message.length).toBeLessThanOrEqual(1000);
+    expect(r.errors[0]!.trace?.[0]).toHaveLength(500);
+    expect(r.other[0]).toHaveLength(500);
   });
 
   it("reads a parser error with file and line", async () => {
@@ -99,6 +108,29 @@ describe("toReport", () => {
     const report = toReport(raw("WARNING: something odd in file a.scad, line 1\nECHO: 5"), 1000);
     expect(report).toMatchObject({ ok: true, echo: ["5"] });
     expect(report.warnings).toHaveLength(1);
+  });
+
+  it("fails a run whose import() or surface() file is missing (OpenSCAD only warns and exits 0)", async () => {
+    const report = toReport(raw(await fixture("console/export-missing-import.txt"), 0), 1000);
+    expect(report.ok).toBe(false);
+    expect(report.errors.map((e) => e.message)).toEqual([
+      "Can't open import file '/home/user/openscad-designs/part/missing.stl', import() at line 2",
+      "The file '/home/user/openscad-designs/part/missing.png' couldn't be opened.",
+    ]);
+    expect(report.warnings).toEqual([]);
+  });
+
+  it("still sees an ERROR that follows more output than it keeps", async () => {
+    // A failed assert() after a loop of echo(): 3 MB of ECHO lines, then the ERROR, exit code 0.
+    const script =
+      'const l = "ECHO: " + "x".repeat(99) + "\\n"; for (let i = 0; i < 30000; i++) process.stderr.write(l);' +
+      "process.stderr.write(\"ERROR: Assertion 'false' failed in file p.scad, line 9\\n\");";
+    const run = await runOpenScad(process.execPath, { args: ["-e", script], timeoutMs: 20_000 });
+    expect(run.stderr.length).toBeLessThan(2.2 * 1024 * 1024);
+    const report = toReport(run, 20_000);
+    expect(report.ok).toBe(false);
+    expect(report.errors[0]).toMatchObject({ message: "Assertion 'false' failed", file: "p.scad", line: 9 });
+    expect(report.other.at(-1)).toMatch(/^… \d+ more lines of output not kept$/);
   });
 
   it("explains a non-zero exit without an ERROR line", () => {

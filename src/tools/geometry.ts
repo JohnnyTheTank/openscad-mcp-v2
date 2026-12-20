@@ -120,7 +120,10 @@ export function meshWarnings(check: MeshCheck, opts: { sheetsAreContacts?: boole
 function meshText(g: Geometry): string {
   const c = g.check;
   if (!c) {
-    return g.closed ? "closed solid" : "closedness not checked (the mesh was too large to read)";
+    if (g.closed) return "closed solid";
+    return g.readError
+      ? `closedness not checked (the mesh could not be read: ${g.readError})`
+      : "closedness not checked (the mesh was too large to read)";
   }
   const solids = c.bodies.filter((b) => !b.sheet);
   const bodies = solids.length > 1 ? `, ${solids.length} separate bodies` : "";

@@ -11,6 +11,7 @@ import {
   qtIniList,
   readAutoReload,
   readRecentFiles,
+  runningPids,
 } from "../../src/openscad/gui.js";
 
 const APP = "/Applications/OpenSCAD.app";
@@ -155,6 +156,25 @@ describe("openInGui on macOS", () => {
     expect(await readAutoReload(fakeMac().sys)).toBe("off");
     expect(await readAutoReload(fakeMac({ autoReload: true }).sys)).toBe("on");
     expect(await readAutoReload(fakeMac({ autoReload: false }).sys)).toBe("off");
+  });
+});
+
+describe("runningPids", () => {
+  it("does not take the server's own command-line renders for an OpenSCAD window", async () => {
+    const sys = {
+      platform: "darwin",
+      async run(command: string) {
+        if (command === "pgrep") return { code: 0, stdout: "101\n202\n" };
+        if (command === "ps") {
+          return {
+            code: 0,
+            stdout: `  101 ${location.bin} -o /ws/p/renders/iso.png --render=true p.scad\n  202 ${location.bin}\n`,
+          };
+        }
+        return { code: 1, stdout: "" };
+      },
+    } as unknown as GuiSystem;
+    expect(await runningPids(sys, location)).toEqual([202]);
   });
 });
 

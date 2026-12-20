@@ -1,4 +1,4 @@
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Connected, connect, type TestEnv, testEnv } from "../helpers.js";
@@ -64,6 +64,22 @@ describe("versions", () => {
     ).toHaveLength(3);
   });
 
+  it("never overwrites a version: a design created again continues after the versions left behind", async () => {
+    const dir = path.join(env.config.workspace, "part");
+    await rm(path.join(dir, "part.scad"));
+    await rm(path.join(dir, "design.json"));
+    const r = await mcp.call("create_design", { name: "part", code: "sphere(5);", preview: false });
+    expect(r.isError).toBe(false);
+    expect(r.data?.version).toBe(2);
+    expect(await readFile(path.join(dir, "versions", "0001.scad"), "utf8")).toBe(CODE);
+    expect(await readFile(path.join(dir, "versions", "0002.scad"), "utf8")).toBe("sphere(5);");
+    // A version file without its .json (a crash between the two writes) is skipped, not overwritten.
+    await writeFile(path.join(dir, "versions", "0003.scad"), "orphan");
+    const u = await mcp.call("update_design", { name: "part", code: "sphere(6);", preview: false });
+    expect(u.data?.version).toBe(4);
+    expect(await readFile(path.join(dir, "versions", "0003.scad"), "utf8")).toBe("orphan");
+  });
+
   it("explains a version that does not exist, and a restore that changes nothing", async () => {
     const missing = await mcp.call("restore_version", { name: "part", version: 7 });
     expect(missing.isError).toBe(true);
@@ -119,6 +135,26 @@ describe("set_parameters", () => {
     expect(r.data).toMatchObject({ ranges: [{ name: "width", from: "[10:1:200]", to: "[10:0.1:250.5]" }] });
     const code = await readFile(path.join(env.config.workspace, "part", "part.scad"), "utf8");
     expect(code).toContain("width = 250.5; // [10:0.1:250.5]");
+  });
+
+  it("keeps a change that landed while it read the parameters (two sliders moved at once)", async () => {
+    const [a, b] = await Promise.all([
+      mcp.call("set_parameters", { name: "part", params: { width: 55 }, preview: false }),
+      mcp.call("set_parameters", { name: "part", params: { label: "B" }, preview: false }),
+    ]);
+    expect([a.isError, b.isError]).toEqual([false, false]);
+    const code = await readFile(path.join(env.config.workspace, "part", "part.scad"), "utf8");
+    expect(code).toBe(CODE.replace("width = 40;", "width = 55;").replace('label = "A";', 'label = "B";'));
+    expect((await mcp.call("get_design", { name: "part" })).data?.version).toBe(3);
+  });
+
+  it("reports a syntax error instead of saying the parameter does not exist", async () => {
+    await writeFile(path.join(env.config.workspace, "part", "part.scad"), `${CODE}// FAKE:syntax\n`);
+    const r = await mcp.call("set_parameters", { name: "part", params: { width: 50 } });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain('OpenSCAD could not read the parameters of "part"');
+    expect(r.text).toContain("Parser error");
+    expect(r.text).not.toContain("is not a parameter");
   });
 
   it("refuses unknown parameters, wrong types and unchanged values", async () => {
@@ -395,6 +431,40 @@ describe("export_design", () => {
     // The design itself is unchanged.
     expect((await mcp.call("get_design", { name: "part" })).data).toMatchObject({ version: 1, code: CODE });
   });
+
+  it.each(["3mf", "stl"] as const)(
+    "never replaces an existing %s export with a different model",
+    async (format) => {
+      await mcp.call("update_design", {
+        name: "part",
+        code: `${CODE}// FAKE:widthfrom=width\n`,
+        preview: false,
+      });
+      const exports = path.join(env.config.workspace, "part", "exports");
+      const wide = { name: "part", format, file_name: "wide", params: { width: 60 } };
+      const first = await mcp.call("export_design", wide);
+      expect(first.isError).toBe(false);
+      const file = String(first.data?.path);
+      expect(file).toMatch(new RegExp(`part-v0002-wide\\.${format}$`));
+      const before = await readFile(file);
+
+      // The same model again: the file stays (3MF bytes would differ by their creation time).
+      const again = await mcp.call("export_design", wide);
+      expect(again.isError).toBe(false);
+      expect(again.data).toMatchObject({ exported: true, path: file, size_mm: [60, 20, 30] });
+
+      // Another model under the same name: refused, and the earlier export is untouched.
+      const other = await mcp.call("export_design", { ...wide, params: { width: 80 } });
+      expect(other.isError).toBe(true);
+      expect(other.text).toContain(`${file} already exists with a different model`);
+      expect(other.text).toContain("`file_name`");
+      expect((await readFile(file)).equals(before)).toBe(true);
+      expect(await readdir(exports)).toEqual([path.basename(file)]);
+
+      const renamed = await mcp.call("export_design", { ...wide, params: { width: 80 }, file_name: "wider" });
+      expect(renamed.data).toMatchObject({ exported: true, size_mm: [80, 20, 30] });
+    },
+  );
 
   it("includes changes typed in OpenSCAD's editor", async () => {
     await writeFile(path.join(env.config.workspace, "part", "part.scad"), `${CODE}// by hand\n`);

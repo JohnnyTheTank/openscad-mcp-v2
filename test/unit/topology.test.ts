@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { deflateRawSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
+import { TriangleGrid } from "../../src/mesh/distance.js";
 import { findOverhangs } from "../../src/mesh/overhang.js";
 import { boxTriangles, parseBinaryStl, writeBinaryStl } from "../../src/mesh/stl.js";
 import { parseThreeMf, ThreeMfError } from "../../src/mesh/threemf.js";
@@ -125,6 +126,67 @@ describe("inspectMesh", () => {
   });
 });
 
+describe("hollow spaces and collapsed triangles", () => {
+  const inward = (min: V, max: V) => box(min, max).map((t) => [t[0]!, t[2]!, t[1]!]);
+
+  it("counts a sealed cavity as part of the body around it, not as a body of its own", () => {
+    const c = inspectMesh(mesh([...box([0, 0, 0], [20, 20, 20]), ...inward([5, 5, 5], [15, 15, 15])]));
+    expect(c.closed).toBe(true);
+    expect(c.volume).toBeCloseTo(7000);
+    expect(c.bodies).toHaveLength(1);
+    expect(c.bodies[0]!.volume).toBeCloseTo(7000);
+    expect(new Set(c.bodyOf)).toEqual(new Set([0]));
+  });
+
+  it("puts a cavity into the body that really holds it when a smaller box also contains it", () => {
+    // Two plates joined at a corner, inside the hollow cube's wall: their box (4..16) holds the
+    // cavity's box (5..15) and is smaller than the cube's, but the cavity is not inside them.
+    const c = inspectMesh(
+      mesh([
+        ...box([0, 0, 0], [20, 20, 20]),
+        ...inward([5, 5, 5], [15, 15, 15]),
+        ...box([4, 4, 4], [16, 16, 4.5]),
+        ...box([4, 4, 4], [4.5, 16, 16]),
+      ]),
+    );
+    expect(c.bodies.map((b) => Math.round(b.volume))).toContain(7000);
+    expect(c.bodies.every((b) => b.volume > 0)).toBe(true);
+  });
+
+  it("does not take a triangle with welded corners for an edge shared by 4 faces", () => {
+    const tris = box([0, 0, 0], [10, 10, 10]);
+    // A sliver along the edge (0,0,0)–(10,0,0): its third corner lies on that edge within the weld.
+    tris.push([
+      [0, 0, 0],
+      [10, 0, 0],
+      [10, 0.00001, 0],
+    ]);
+    const c = inspectMesh(mesh(tris));
+    expect(c.nonManifoldEdges).toBe(0);
+    expect(c.degenerate).toBe(1);
+  });
+});
+
+describe("TriangleGrid", () => {
+  it("keeps cells apart along Z: a query near one triangle does not return one far above it", () => {
+    const m = mesh([
+      [
+        [0, 0, 0],
+        [1, 0, 0],
+        [0, 1, 0],
+      ],
+      [
+        [0, 0, 100],
+        [1, 0, 100],
+        [0, 1, 100],
+      ],
+    ]);
+    const grid = new TriangleGrid(m, 1);
+    expect(grid.within([0, 0, -0.5], [1, 1, 0.5])).toEqual([0]);
+    expect(grid.within([0, 0, 99.5], [1, 1, 100.5])).toEqual([1]);
+  });
+});
+
 /** A zip with one deflated 3MF model, without Zip64. */
 function zip(name: string, text: string): Buffer {
   const data = deflateRawSync(Buffer.from(text));
@@ -165,5 +227,13 @@ describe("parseThreeMf", () => {
       /invalid vertex index/,
     );
     expect(() => parseThreeMf(zip("other.xml", "<x/>"))).toThrow(/no 3D model/);
+  });
+
+  it("refuses an entry that runs past the end of the file instead of reading part of it", () => {
+    const buf = zip("3D/3dmodel.model", model('<triangle v1="0" v2="1" v3="2" />'));
+    // The central directory's compressed size (offset 20) claims more bytes than the file holds.
+    const central = buf.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+    buf.writeUInt32LE(buf.readUInt32LE(central + 20) + 1000, central + 20);
+    expect(() => parseThreeMf(buf)).toThrow(/ends inside entry/);
   });
 });

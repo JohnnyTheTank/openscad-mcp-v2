@@ -85,9 +85,12 @@ const cache = new Map<string, LibFile>();
 /** Files read per lint: BOSL2's std.scad pulls in about 40. */
 const MAX_FILES = 400;
 
+/** Larger files are not library code (an include of a log or a mesh dump): skipped, not read. */
+const MAX_LIB_BYTES = 2 * 1024 * 1024;
+
 async function readLibFile(file: string): Promise<LibFile | undefined> {
   const st = await stat(file).catch(() => undefined);
-  if (!st?.isFile()) return undefined;
+  if (!st?.isFile() || st.size > MAX_LIB_BYTES) return undefined;
   const hit = cache.get(file);
   if (hit && hit.mtimeMs === st.mtimeMs) return hit;
   const code = await readFile(file, "utf8").catch(() => undefined);

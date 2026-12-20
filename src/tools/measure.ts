@@ -41,7 +41,7 @@ export function registerMeasureTools(env: ToolEnv) {
     {
       title: "Measure a design",
       description:
-        "OpenSCAD: renders the final geometry of a design and measures it. Each line runs parallel to the X, Y or Z axis through a given point and returns the stretches of material (solid) and air (empty) it crosses, with their lengths and start and end coordinates in mm, from the first surface to the last: wall thickness, gaps between parts, hole and slot widths. Each point is reported as solid, empty or on a surface. Curved surfaces are measured on the rendered facets ($fn). `params` measures a variant (for example an assembled pose) without changing the design. Writes no file.",
+        "OpenSCAD: renders the final geometry of a design and measures it. Each line runs parallel to the X, Y or Z axis through a given point and returns the stretches of material (solid) and air (empty) it crosses, with their lengths and start and end coordinates in mm, from the first surface to the last: wall thickness, gaps between parts, hole and slot widths. Each point is reported as solid, empty or on a surface. Curved surfaces are measured on the rendered facets ($fn). `params` measures a variant (for example an assembled pose) without changing the design. Writes no export or image.",
       inputSchema: z.object({
         name: designName,
         lines: z
@@ -104,6 +104,11 @@ export function registerMeasureTools(env: ToolEnv) {
           return result(
             [...head, formatValidation(built.report), "No geometry to measure."].filter(Boolean).join("\n"),
             { ...base, ...validationData(built.report) },
+          );
+        }
+        if (!built.mesh && built.geometry.readError) {
+          throw new UserError(
+            `The rendered model could not be read: ${built.geometry.readError}. Render it again; if it keeps failing, report it with the design.`,
           );
         }
         if (!built.mesh) {

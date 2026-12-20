@@ -132,6 +132,26 @@ describe.skipIf(!real)("with the real OpenSCAD", () => {
     expect(r.data).toBeDefined();
   });
 
+  it("treats a missing import() file as an error, and a sealed cavity as part of its body", async () => {
+    // Validation does not evaluate import(); every run that builds geometry does.
+    await mcp.call("create_design", {
+      name: "smoke import",
+      code: 'cube(5);\nimport("missing.stl");\n',
+      preview: false,
+    });
+    const missing = await mcp.call("analyze_design", { name: "smoke-import" });
+    expect(missing.text).toContain("OpenSCAD: FAILED");
+    expect(missing.text).toContain("Can't open import file");
+    await mcp.call("create_design", {
+      name: "smoke cavity",
+      code: "difference() { cube(20); translate([5, 5, 5]) cube(10); }\n",
+      preview: false,
+    });
+    const r = await mcp.call("analyze_design", { name: "smoke-cavity" });
+    expect(r.text).toContain("closed solid, volume 7000 mm³");
+    expect(r.text).not.toContain("separate bodies");
+  });
+
   it("renders the helper modules of the reference as closed solids", async () => {
     const helpers = /## Rounded and chamfered bodies without a library\n\n```scad\n([\s\S]*?)```/.exec(
       OPENSCAD_REFERENCE,
