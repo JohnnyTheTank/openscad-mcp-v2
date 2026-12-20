@@ -69,6 +69,22 @@ describe("rewriteParameters", () => {
     expect(() => rewriteParameters(CODE, { missing: 1 })).toThrow(/"missing = …;"/);
   });
 
+  it("skips comments like OpenSCAD and finds indented assignments", () => {
+    const header = "/*\n function: holds a broom\n width = 5;\n*/\n";
+    const code = `${header}width = 20;\n  depth = 8; // [1:20]\n// height = 1;\nheight = 3;\nmodule m() {}\n`;
+    const r = rewriteParameters(code, { width: 30, depth: 9, height: 4 });
+    expect(r.code).toBe(
+      `${header}width = 30;\n  depth = 9; // [1:20]\n// height = 1;\nheight = 4;\nmodule m() {}\n`,
+    );
+  });
+
+  it("never writes a step of 0 and leaves reversed sliders alone", () => {
+    const fitted = fitSlider(0, 1, 10, 1 / 3);
+    expect(fitted).toBe("[0:0.000001:10]");
+    expect(fitSlider(10, -1, 0, 5)).toBeUndefined();
+    expect(fitSlider(0, 0, 10, 5.5)).toBeUndefined();
+  });
+
   it("does not treat a name as a pattern", () => {
     expect(() => rewriteParameters("ab = 1;\n", { "a.": 2 })).toThrow(/No top-level assignment/);
   });

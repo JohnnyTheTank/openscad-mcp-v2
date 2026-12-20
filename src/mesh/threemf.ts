@@ -96,6 +96,9 @@ function contents(buf: Buffer, e: Entry, maxBytes: number): Buffer {
     throw new ThreeMfError(`The 3MF file has a damaged entry ${e.name}.`);
   }
   const start = e.offset + 30 + buf.readUInt16LE(e.offset + 26) + buf.readUInt16LE(e.offset + 28);
+  if (start + e.compressedSize > buf.length) {
+    throw new ThreeMfError(`The 3MF file ends inside entry ${e.name}.`);
+  }
   const data = buf.subarray(start, start + e.compressedSize);
   if (e.method === 0) return data;
   if (e.method === 8) {

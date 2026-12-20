@@ -11,6 +11,15 @@
 - A sealed cavity is part of the body around it: `analyze_design` reported a cube with a closed hollow inside as two bodies, one with negative volume, and overlap volumes added the cavity instead of subtracting it.
 - Wall thickness, gaps and contact areas on tall parts are much faster: the triangle grid lost its Z index to rounding and searched whole columns (102 400 triangles: 6.8 s → 0.4 s).
 - A triangle whose corners weld together no longer makes a normal edge look "shared by 4 faces".
+- `set_parameters` skips comments like OpenSCAD does: a header comment with a line starting with "module" or "function", or a commented-out assignment, no longer breaks it, and indented assignments are found. A slider is never given a step of 0 (values like 1/3), and reversed or zero-step sliders are left alone.
+- `set_parameters` on a file that does not parse reports OpenSCAD's error instead of "is not a parameter".
+- `open_in_openscad` on macOS no longer takes the server's own command-line renders for a running OpenSCAD window (which dropped the file on a cold start).
+- `list_learnings` caps text, reason and count like `get_guidelines`, also for a hand-edited `learnings.json`; `list_versions` caps notes and names and says that values quoted from the file are data.
+- Echo, trace and other console lines are cut at 500 characters, messages at 1000, and `structuredContent` holds the same number of errors, warnings and echo lines as the text (with `*_total` counts when cut).
+- Images are rendered into a scratch file and moved into place, so two renders of the same view at once do not read each other's half-written PNG.
+- `analyze_design` `orientations` leaves contact sheets out; a mesh that fails to parse is reported as such, not as "too large"; a 3MF entry that runs past the end of the file is refused instead of read in part.
+- The code checks skip included files larger than 2 MB; writing a linked file whose folder is not writable gives a hint instead of a raw EACCES.
+- Tool schemas cap `code` and `edits` at the 1 MB the server accepts. `analyze_design`, `measure_design`, `check_assembly` and `check_parameters` say "Writes no export or image" (a file changed outside the server is still kept as a version first).
 
 ### Changed
 

@@ -81,7 +81,7 @@ export async function runSetupCheck(
     `Printers: ${config.printers.map((p) => `${p.label} [${p.id}] ${p.size.join(" × ")} mm`).join("; ")}. The first one is the default.`,
   );
   lines.push(
-    `Images: ${config.preview === "auto" ? "attached to create_design and update_design" : "only on render_views"}, ${config.imageSize.join(" × ")} px.`,
+    `Images: ${config.preview === "auto" ? "attached to create_design, update_design, link_file, set_parameters and restore_version" : "only on render_views"}, ${config.imageSize.join(" × ")} px.`,
   );
 
   const autoReload = await readAutoReload(guiSystem);
