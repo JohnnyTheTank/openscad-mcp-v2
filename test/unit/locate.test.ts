@@ -17,7 +17,7 @@ describe("locateOpenScad on Windows", () => {
     try {
       await writeFile(path.join(dir, "openscad.cmd"), "@echo off\r\n");
       await writeFile(path.join(dir, "openscad.bat"), "@echo off\r\n");
-      expect(await locateOpenScad("openscad", { PATH: dir })).toBeUndefined();
+      await expect(locateOpenScad("openscad", { PATH: dir })).rejects.toThrow(/not on PATH/);
       await writeFile(path.join(dir, "openscad.exe"), "");
       expect((await locateOpenScad("openscad", { PATH: dir }))?.bin).toBe(path.join(dir, "openscad.exe"));
       await expect(locateOpenScad(path.join(dir, "openscad.cmd"))).rejects.toThrow(/not an \.exe or \.com/);

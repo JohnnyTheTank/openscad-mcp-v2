@@ -42,7 +42,12 @@ jobs:
       - if: env.FULL == 'true'
         run: npm run build
       # OpenSCAD is not installed here: the smoke test against the real CLI is skipped. It runs in `smoke`.
-      - run: npm test
+      - if: runner.os != 'Windows'
+        run: npm test
+      # Windows runs the unit tests only: the integration tests start test/helpers/fake-openscad.mjs as
+      # OpenSCAD, and Windows spawns only .exe and .com files without a shell.
+      - if: runner.os == 'Windows'
+        run: npx vitest run test/unit
       # The MCPB bundle builds, and the npm package carries the server and the 3D viewer.
       - name: Bundle and package contents
         if: env.FULL == 'true'
