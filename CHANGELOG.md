@@ -1,6 +1,6 @@
 # Changelog — openscad-mcp-v2
 
-## Unreleased
+## 1.7.0 — 2026-12-20
 
 ### Fixed
 
@@ -20,10 +20,18 @@
 - `analyze_design` `orientations` leaves contact sheets out; a mesh that fails to parse is reported as such, not as "too large"; a 3MF entry that runs past the end of the file is refused instead of read in part.
 - The code checks skip included files larger than 2 MB; writing a linked file whose folder is not writable gives a hint instead of a raw EACCES.
 - Tool schemas cap `code` and `edits` at the 1 MB the server accepts. `analyze_design`, `measure_design`, `check_assembly` and `check_parameters` say "Writes no export or image" (a file changed outside the server is still kept as a version first).
+- `export_design` no longer replaces an existing export with a different model: it builds the new file next to it, keeps the old one when the model is the same (meshes are compared, since 3MF bytes differ on every export) and otherwise fails with a hint to choose another `file_name`.
+- `open_in_openscad` reports a failed start as an error with a hint to `check_setup` and `OPENSCAD_PATH`, and is no longer marked idempotent (`reopen: true` opens another window each call).
+- Parameter overrides in tool arguments are capped like OpenSCAD's arguments: strings up to 2000 characters, lists up to 500 entries, at most 200 overrides.
+- On Windows only `.exe` and `.com` files count as OpenSCAD (a `.cmd` or `.bat` wrapper found first on PATH cannot be started without a shell); `openscad.com` comes before `openscad.exe`.
+- `check_setup` names every tool that attaches an image.
 
 ### Changed
 
 - The server instructions are shorter (3820 characters) and start with the rule on exporting and printing: Claude Code cut the previous text off before that rule.
+- The viewer reads the client's capabilities from the request (with the older connection-wide value as fallback), and builds its page from the sources only when the server itself runs from them.
+- README, `.env.example` and `server.json` list every tool that `OPENSCAD_MCP_PREVIEW` and `OPENSCAD_MCP_RENDER_TIMEOUT_MS` affect.
+- Releases build and check the npm package once and publish that file without running install scripts; CI runs on Linux, macOS and Windows (unit tests only) with Node 22 and 24 and checks the bundle and the package contents.
 
 ## 1.6.0 — 2026-12-07
 
