@@ -47,6 +47,23 @@ Requests like these, with the code the AI wrote through this server (Claude, for
 | <img src="docs/images/snap-box.png" width="300" alt="Rendered box with rounded corners and a snap-fit lid lying next to it"> | <img src="docs/images/phone-stand.png" width="300" alt="Rendered phone stand with a leaning back, a front lip and a slot for the charging cable"> | <img src="docs/images/knob.png" width="300" alt="Rendered round knob with grip flutes and a pointer mark on top"> |
 | *"A 60 × 40 × 30 mm box with a snap-fit lid."* Box and lid side by side on the bed. [code](docs/examples/snap-box.scad) | *"A phone stand with a slot for the charging cable."* Prints without supports. [code](docs/examples/phone-stand.scad) | *"A replacement knob for a 6 mm D-shaft, 36 mm across."* D-shaped hole underneath. [code](docs/examples/knob.scad) |
 
+### Which export has 5 mm holes?
+
+*"Make a 60 × 40 × 6 mm plate with 4 mm corner radii. Centre two 5 mm through holes on the long axis, 40 mm apart. Let me change the bore and spacing independently."* [code](docs/examples/mounting-plate.scad)
+
+<img src="docs/images/mounting-plate.png" width="300" alt="Rounded mounting plate with two through holes on its centreline">
+
+Try the example in a new design. Call `export_design` with `format: "stl"`, use `set_parameters` to change `bore` to 4, then export again. Both versions are closed solids, fit the same bed and have the same outer dimensions. Which file still matches the original drawing?
+
+For an optional check, [Mesh Repair MCP](https://github.com/alphadl/mesh-repair-mcp) ships a drawing with the same hole pattern. Generate it once in a fresh directory, then run the second command for each path returned by `export_design`:
+
+```sh
+uvx --from mesh-repair-mcp==0.7.0 mesh-repair cad-demo --out plate-demo
+uvx --from mesh-repair-mcp==0.7.0 mesh-repair check "/path/to/export.stl" --contract plate-demo/plate.json --json
+```
+
+Version 1 passes. Version 2 keeps the 40 mm spacing but fails on both diameters. The check doesn't measure corner radii.
+
 ## What a session looks like
 
 ```
