@@ -1,5 +1,11 @@
 # Changelog — openscad-mcp-v2
 
+## Unreleased
+
+### Fixed
+
+- `check_parameters` no longer reports "no effect" for a parameter that only moves a feature, such as the spacing of two holes in a plate: volume, bounding box and facet count stay the same then, so it also compares where the vertices are.
+
 ## 1.7.0 — 2026-12-20
 
 ### Fixed
