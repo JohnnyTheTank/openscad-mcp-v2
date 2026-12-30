@@ -1,6 +1,6 @@
 # Changelog — openscad-mcp-v2
 
-## Unreleased
+## 1.7.1 — 2026-12-30
 
 ### Fixed
 
