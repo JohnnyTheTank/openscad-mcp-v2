@@ -4,6 +4,7 @@ import { deflateRawSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { TriangleGrid } from "../../src/mesh/distance.js";
 import { findOverhangs } from "../../src/mesh/overhang.js";
+import { SAME_PLACE_MM, sameVertices } from "../../src/mesh/same.js";
 import { boxTriangles, parseBinaryStl, writeBinaryStl } from "../../src/mesh/stl.js";
 import { parseThreeMf, ThreeMfError } from "../../src/mesh/threemf.js";
 import { inspectMesh, withoutSheets } from "../../src/mesh/topology.js";
@@ -235,5 +236,27 @@ describe("parseThreeMf", () => {
     const central = buf.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
     buf.writeUInt32LE(buf.readUInt32LE(central + 20) + 1000, central + 20);
     expect(() => parseThreeMf(buf)).toThrow(/ends inside entry/);
+  });
+});
+
+describe("sameVertices", () => {
+  const plate = box([0, 0, 0], [20, 20, 10]);
+  const posts = (pitch: number) =>
+    [-pitch / 2, pitch / 2].flatMap((x) => box([9 + x, 9, 10], [11 + x, 11, 12]));
+
+  it("ignores the order of triangles and corners, and float noise across a cell border", () => {
+    const a = [...plate, ...posts(10)];
+    const shuffled = a.map(([p, q, r]) => [q!, r!, p!]).reverse();
+    expect(sameVertices(mesh(a), mesh(shuffled))).toBe(true);
+    for (const noise of [SAME_PLACE_MM / 2, -SAME_PLACE_MM / 2]) {
+      const noisy = a.map((t) => t.map((p) => p.map((v) => v + noise)));
+      expect(sameVertices(mesh(a), mesh(noisy))).toBe(true);
+    }
+  });
+
+  it("sees features that move symmetrically, and a vertex only one mesh has", () => {
+    expect(sameVertices(mesh([...plate, ...posts(10)]), mesh([...plate, ...posts(10.01)]))).toBe(false);
+    expect(sameVertices(mesh(plate), mesh([...plate, ...posts(10)]))).toBe(false);
+    expect(sameVertices(mesh([...plate, ...posts(10)]), mesh(plate))).toBe(false);
   });
 });

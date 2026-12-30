@@ -50,6 +50,28 @@ describe("check_parameters", () => {
     expect(r.data!.findings).toBe(3);
   });
 
+  it("sees a feature that moves symmetrically: same volume, box, facet count and centre of mass", async () => {
+    const code = `// Hole spacing (mm)
+pitch = 10; // [6:14]
+// Not used by the geometry
+unused = 3; // [1:9]
+// FAKE:size=20,20,10
+// FAKE:holesfrom=pitch
+cube(10);
+`;
+    await mcp.call("create_design", { name: "plate", code, preview: false });
+    const r = await mcp.call("check_parameters", { name: "plate" });
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain("- pitch (range: 6 and 14; now 10): 6 → 20 × 20 × 10 mm, 14 → 20 × 20 × 10 mm");
+    expect(r.text).toContain("- unused (range: 1 and 9; now 3): no effect");
+    const params = r.data!.parameters as { no_effect: boolean; values: { same_as_current: boolean }[] }[];
+    expect(params.map((p) => p.no_effect)).toEqual([false, true]);
+    expect(params.map((p) => p.values.map((v) => v.same_as_current))).toEqual([
+      [false, false],
+      [true, true],
+    ]);
+  });
+
   it("reports walls thinner than min_wall, and takes the parameters to try from `names`", async () => {
     await mcp.call("create_design", {
       name: "narrow",

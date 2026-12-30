@@ -144,6 +144,11 @@ function run() {
   if (widthFrom && defines[widthFrom] !== undefined) size = [Number(defines[widthFrom]), size[1], size[2]];
   let lo = [0, 0, minZ];
   let tris;
+  // `// FAKE:holesfrom=pitch`: two closed 2 mm hollows in the box, `pitch` apart around its middle.
+  const holesFrom = /\/\/ FAKE:holesfrom=(\w+)/.exec(code)?.[1];
+  const pitch =
+    holesFrom &&
+    Number(defines[holesFrom] ?? new RegExp(`^${holesFrom}\\s*=\\s*([\\d.]+)`, "m").exec(code)[1]);
   // A part value placed as a box: `// FAKE:box:asm_lid=x0,y0,z0,x1,y1,z1`.
   const part = defines.part ? JSON.parse(defines.part) : undefined;
   const placed = part && new RegExp(`// FAKE:box:${part}=([-\\d.,]+)`).exec(code)?.[1].split(",").map(Number);
@@ -168,6 +173,13 @@ function run() {
     tris = box(lo, box6.slice(3));
   } else {
     tris = meshFor([0, 0, minZ], [size[0], size[1], minZ + size[2]]);
+    if (pitch) {
+      const [mx, my, mz] = [size[0] / 2, size[1] / 2, minZ + size[2] / 2];
+      for (const x of [mx - pitch / 2, mx + pitch / 2]) {
+        // Turned inside out: the faces of a hollow point into it.
+        tris.push(...box([x - 1, my - 1, mz - 1], [x + 1, my + 1, mz + 1]).map(([a, b, c]) => [a, c, b]));
+      }
+    }
   }
   for (const out of outputs) {
     if (out.endsWith(".png")) {

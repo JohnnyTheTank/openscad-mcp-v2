@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import * as z from "zod/v4";
 import { UserError } from "../errors.js";
+import { sameVertices } from "../mesh/same.js";
 import { type WallReport, wallThickness } from "../mesh/thickness.js";
 import type { Params } from "../openscad/args.js";
 import {
@@ -65,38 +66,30 @@ export function stressValues(p: DesignParameter): {
   return { values: differ([round(x * 0.9), round(x * 1.1)].sort((a, b) => a - b)), source: "±10 %" };
 }
 
-interface Fingerprint {
-  volume: number;
-  min: number[];
-  max: number[];
-  triangles: number;
+/** The same model: volume, bounding box and triangle count first, then where its vertices are. */
+function sameGeometry(a: BuildOutcome, b: BuildOutcome): boolean {
+  const p = a.geometry;
+  const q = b.geometry;
+  if (!p?.check || !q?.check || !a.mesh || !b.mesh) return false;
+  return (
+    p.check.triangles === q.check.triangles &&
+    Math.abs(p.check.volume - q.check.volume) <= 1e-6 * Math.max(1, Math.abs(p.check.volume)) &&
+    p.min.every((v, i) => Math.abs(v - q.min[i]!) <= 1e-6) &&
+    p.max.every((v, i) => Math.abs(v - q.max[i]!) <= 1e-6) &&
+    sameVertices(a.mesh, b.mesh)
+  );
 }
-
-const fingerprint = (b: BuildOutcome): Fingerprint | undefined =>
-  b.geometry?.check
-    ? {
-        volume: b.geometry.check.volume,
-        min: b.geometry.min,
-        max: b.geometry.max,
-        triangles: b.geometry.check.triangles,
-      }
-    : undefined;
-
-const sameGeometry = (a: Fingerprint, b: Fingerprint) =>
-  a.triangles === b.triangles &&
-  Math.abs(a.volume - b.volume) <= 1e-6 * Math.max(1, Math.abs(a.volume)) &&
-  a.min.every((v, i) => Math.abs(v - b.min[i]!) <= 1e-6) &&
-  a.max.every((v, i) => Math.abs(v - b.max[i]!) <= 1e-6);
 
 interface Run {
   value?: number;
   built: BuildOutcome;
   walls?: WallReport;
+  /** Builds the same geometry as the design as it is. */
+  same: boolean;
 }
 
 /** What went wrong with one render, or undefined when it built a closed solid. */
-function problem(run: Run): string | undefined {
-  const { built } = run;
+function problem({ built }: Pick<Run, "built">): string | undefined {
   if (isEmptyModel(built.report)) return "the model is empty";
   if (!built.geometry || !built.file) {
     const first = built.report.errors[0];
@@ -128,7 +121,7 @@ export function registerStressTools(env: ToolEnv) {
     "check_parameters",
     {
       title: "Check parameter ranges",
-      description: `OpenSCAD: renders a design with each number parameter set to the ends of its Customizer range (the first and last entry of a dropdown; 10 % below and above the current value where no range is set; at least 1 apart for whole numbers), one parameter at a time with the others at their current values, plus once as it is. Reports for each value whether it fails (an ERROR line, such as a failed assert(), with its message and line), gives an empty model or an open mesh, and the thinnest wall, sampled with rays from 400 points on the surface into the material, when it is under \`min_wall\` (default ${DEFAULT_MIN_WALL} mm, two 0.4 mm lines); and the parameters whose values leave the rendered geometry identical (same volume, bounding box and facet count), which the model does not use with the current values of the others. Number parameters only, without \`part\` and $ variables; at most ${MAX_STRESS_PARAMS} per call, the first ones in the file unless \`names\` picks them. \`params\` sets values for every render, e.g. a \`part\` value. Each value is a full render. Writes no export or image.`,
+      description: `OpenSCAD: renders a design with each number parameter set to the ends of its Customizer range (the first and last entry of a dropdown; 10 % below and above the current value where no range is set; at least 1 apart for whole numbers), one parameter at a time with the others at their current values, plus once as it is. Reports for each value whether it fails (an ERROR line, such as a failed assert(), with its message and line), gives an empty model or an open mesh, and the thinnest wall, sampled with rays from 400 points on the surface into the material, when it is under \`min_wall\` (default ${DEFAULT_MIN_WALL} mm, two 0.4 mm lines); and the parameters whose values leave the rendered geometry identical (same volume, bounding box and facet count, and every vertex in the same place), which the model does not use with the current values of the others. Number parameters only, without \`part\` and $ variables; at most ${MAX_STRESS_PARAMS} per call, the first ones in the file unless \`names\` picks them. \`params\` sets values for every render, e.g. a \`part\` value. Each value is a full render. Writes no export or image.`,
       inputSchema: z.object({
         name: designName,
         names: z
@@ -179,7 +172,7 @@ export function registerStressTools(env: ToolEnv) {
       }
       const skipped = names ? [] : numbers.slice(MAX_STRESS_PARAMS).map((p) => p.name);
 
-      const jobs: { param?: DesignParameter; value?: number }[] = [{}];
+      const jobs: { param: DesignParameter; value: number }[] = [];
       const sources = new Map<string, string>();
       for (const p of chosen) {
         const { values, source } = stressValues(p);
@@ -190,31 +183,39 @@ export function registerStressTools(env: ToolEnv) {
       const tmp = await mkdtemp(path.join(os.tmpdir(), "openscad-mcp-stress-"));
       const started = Date.now();
       let runs: (Run & { param?: DesignParameter })[];
+      const render = async (i: number, job?: { param: DesignParameter; value: number }) => {
+        const merged: Params = { ...params, ...(job ? { [job.param.name]: job.value } : {}) };
+        const built = await buildModel(bin, design, config, {
+          out: path.join(tmp, String(i), "model.stl"),
+          format: "stl",
+          params: merged,
+          signal,
+        });
+        const check = built.geometry?.check;
+        const walls =
+          built.mesh && check
+            ? wallThickness(built.mesh, {
+                samples: WALL_SAMPLES,
+                limit,
+                skip: (t) => check.bodies[check.bodyOf[t]!]?.sheet === true,
+              })
+            : undefined;
+        return { ...job, built, walls };
+      };
       try {
-        runs = await inBatches(
-          jobs.map((j, i) => ({ ...j, i })),
+        // First the design as it is: every other render is compared with its mesh.
+        const current = await render(0);
+        const others = await inBatches(
+          jobs.map((job, i) => ({ job, i: i + 1 })),
           PARALLEL,
-          async (job) => {
-            const merged: Params = { ...params, ...(job.param ? { [job.param.name]: job.value! } : {}) };
-            const built = await buildModel(bin, design, config, {
-              out: path.join(tmp, String(job.i), "model.stl"),
-              format: "stl",
-              params: merged,
-              signal,
-            });
-            const check = built.geometry?.check;
-            const walls =
-              built.mesh && check
-                ? wallThickness(built.mesh, {
-                    samples: WALL_SAMPLES,
-                    limit,
-                    skip: (t) => check.bodies[check.bodyOf[t]!]?.sheet === true,
-                  })
-                : undefined;
+          async ({ job, i }) => {
+            const run = await render(i, job);
+            const same = !problem(run) && sameGeometry(run.built, current.built);
             // The mesh is not needed after this: keep memory flat over many renders.
-            return { param: job.param, value: job.value, built: { ...built, mesh: undefined }, walls };
+            return { ...run, built: { ...run.built, mesh: undefined }, same };
           },
         );
+        runs = [{ ...current, same: true }, ...others];
       } finally {
         await rm(tmp, { recursive: true, force: true });
       }
@@ -243,7 +244,6 @@ export function registerStressTools(env: ToolEnv) {
       }
       const baseWalls = wallText(base.walls);
       lines.push(`As it is: ${sizeText(base.built)}${baseWalls ? `, ${baseWalls}` : ""}.`);
-      const baseFp = fingerprint(base.built);
       const baseWall = base.walls?.thinnest?.thickness;
       const baseShare = baseWall !== undefined && baseWall < limit ? base.walls!.thinShare : undefined;
 
@@ -254,7 +254,6 @@ export function registerStressTools(env: ToolEnv) {
         const own = runs.filter((r) => r.param === p);
         const results = own.map((r) => {
           const fault = problem(r);
-          const fp = fingerprint(r.built);
           // Thin where it is not thin as it is; where it is (tooth tips, a knife edge), only when a
           // clearly larger share of the surface gets thin: single samples vary from mesh to mesh.
           const w = r.walls?.thinnest?.thickness;
@@ -266,7 +265,7 @@ export function registerStressTools(env: ToolEnv) {
             (baseShare === undefined || r.walls.thinShare >= baseShare + THIN_SHARE_STEP)
               ? r.walls
               : undefined;
-          return { r, fault, thin, same: !fault && fp && baseFp ? sameGeometry(fp, baseFp) : false };
+          return { r, fault, thin, same: r.same };
         });
         const range = `${sources.get(p.name)}: ${own.map((r) => r.value).join(" and ")}; now ${p.initial}`;
         const dead = results.length > 0 && results.every((x) => x.same);

@@ -620,6 +620,47 @@ difference() {
     );
   });
 
+  it("does not call a parameter unused that only moves holes, and still finds the unused one", async () => {
+    // Both designs keep volume, bounding box, facet count and centre of mass; the second one, a
+    // bolt circle that turns, keeps the second moments too.
+    const design = (param: string, holes: string) => `${param}
+// Not used
+unused = 5; // [1:9]
+difference() {
+  translate([-30, -20, 0]) cube([60, 40, 6]);
+  ${holes} translate([0, 0, -1]) cylinder(h = 8, d = 5, $fn = 64);
+}
+`;
+    const cases = [
+      {
+        name: "smoke-pitch",
+        found: "pitch",
+        code: design(
+          "// Hole spacing (mm)\npitch = 40; // [20:1:48]",
+          "for (x = [-pitch / 2, pitch / 2]) translate([x, 0, 0])",
+        ),
+      },
+      {
+        name: "smoke-turn",
+        found: "turn",
+        code: design(
+          "// Angle of the bolt circle (degrees)\nturn = 0; // [-45:45]",
+          "for (a = [0:90:270]) rotate(a + turn) translate([12, 0, 0]) rotate(-a - turn)",
+        ),
+      },
+    ];
+    for (const { name, found, code } of cases) {
+      await mcp.call("create_design", { name, code, preview: false });
+      const r = await mcp.call("check_parameters", { name });
+      expect(r.isError).toBe(false);
+      const params = r.data!.parameters as { name: string; no_effect: boolean }[];
+      expect(params.map((p) => [p.name, p.no_effect])).toEqual([
+        [found, false],
+        ["unused", true],
+      ]);
+    }
+  });
+
   it("finds the orientation without overhangs, with the rotate() OpenSCAD turns the same way", async () => {
     const body = "cube([10, 20, 40]);\ntranslate([0, 0, 32]) cube([40, 20, 8]);";
     await mcp.call("create_design", { name: "smoke gamma", code: `${body}\n`, preview: false });
