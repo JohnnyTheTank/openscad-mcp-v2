@@ -40,7 +40,7 @@ Not a good fit: organic or sculpted shapes (figures, faces, terrain). OpenSCAD b
 
 ## Examples
 
-Requests like these, with the code the AI wrote through this server (Claude, for these four) and the images the server rendered. The code is in [`docs/examples/`](docs/examples), including the [broom holder](docs/examples/broom-holder.scad) above.
+Requests like these, with the code written through this server and the images it rendered. Claude wrote the code, except for the mounting plate, which was contributed in [#48](https://github.com/JohnnyTheTank/openscad-mcp-v2/pull/48). The code is in [`docs/examples/`](docs/examples), including the [broom holder](docs/examples/broom-holder.scad) above.
 
 | | |
 |---|---|
