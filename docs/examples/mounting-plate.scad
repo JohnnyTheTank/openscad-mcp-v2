@@ -2,11 +2,11 @@
 // PRINT ORIENTATION: flat on the bed, holes along Z, as modelled
 
 // Plate length (mm)
-length = 60; // [40:1:120]
+length = 60; // [60:1:120]
 // Plate width (mm)
 width = 40; // [20:1:80]
 // Corner radius (mm)
-corner_r = 4; // [1:0.5:10]
+corner_r = 4; // [1:0.5:9]
 // Hole spacing, centre to centre (mm)
 pitch = 40; // [20:1:48]
 // Through hole diameter (mm)
