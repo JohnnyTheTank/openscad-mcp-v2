@@ -59,7 +59,7 @@ const HOST_PAGE = (
 <style>
 body { margin: 24px auto; max-width: 760px; font: 13px system-ui; }
 body.dark { background: #1a1a18; color: #ddd; }
-body.full { margin: 0; max-width: none; } body.full iframe { position: fixed; inset: 0; width: 100vw; height: 100vh; }
+body.full { margin: 0; max-width: none; } body.full iframe { position: fixed; inset: 0; width: 100vw; height: 100vh !important; }
 iframe { width: 100%; height: 600px; border: 0; display: block; }
 ul { color: #888; font: 11px ui-monospace, monospace; padding-left: 16px; }
 </style>
