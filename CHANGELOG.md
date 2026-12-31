@@ -1,5 +1,12 @@
 # Changelog — openscad-mcp-v2
 
+## 1.7.2 — 2026-12-31
+
+### Changed
+
+- Updated dependencies that ship inside the package: the 3D viewer is built with three.js 0.188 and `@modelcontextprotocol/ext-apps` 2.2.0, and the `.mcpb` bundle contains `@modelcontextprotocol/server` 2.6.0.
+- A mounting plate example in the README and in `docs/examples/`, contributed in #48.
+
 ## 1.7.1 — 2026-12-30
 
 ### Fixed
